@@ -33,7 +33,7 @@ Complaint customer names and contact information are optional; customer addresse
 
 ## Email notifications
 
-Under **Exports → Email reporting**, choose a single date or an inclusive date range. Select any combination of **Blocked-call PDF**, **Blocked-call Excel** and **Complaints Excel**. All selected files go in one email to the specified To and CC recipients. Automatic emails run daily at the configured Edmonton time (5:00 PM by default) and cover either the send date or the most recent number of days you choose, including that date. Automatic recipients, attachments and reporting period are saved separately. [Email setup and delivery](docs/email-notifications.md).
+Under **Exports → Email reporting**, choose a single date or an inclusive date range. Select any combination of **Blocked-call PDF**, **Blocked-call Excel**, **Complaints Excel** and **Cart delivery Excel**. The cart workbook includes the action, location, RPC#, person who recorded the entry, Edmonton time and the saved cart photo. All selected files go in one email to the specified To and CC recipients. Automatic emails run daily at the configured Edmonton time (5:00 PM by default) and cover either the send date or the most recent number of days you choose, including that date. Automatic recipients, attachments and reporting period are saved separately. [Email setup and delivery](docs/email-notifications.md).
 
 Notifications are committed with each report in a durable SQLite outbox, so SMTP outages do not lose submissions. The managed production start script runs the delivery worker and retries failures. Status edits do not send another submission email. Daily scheduled CSV delivery remains separate and is not enabled.
 

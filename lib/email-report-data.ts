@@ -2,10 +2,15 @@ import type { DatabaseSync } from 'node:sqlite';
 import { reportPeriodLabel, type ReportPeriod } from './email-report-options.ts';
 import { blockedCallMetadata } from './blocked-call-report.js';
 import { mapRow } from './report-record-row.ts';
+import { cartReportCount, cartReportEntries, type CartReportEntry } from './cart-delivery-report.ts';
 import type { ReportRecord } from './report-types';
 
 export type BlockedCallSnapshot = NonNullable<ReturnType<typeof blockedCallMetadata>>;
-export type EmailReportBatch = { period: ReportPeriod; blockedIds: string[]; blockedRecords?: BlockedCallSnapshot[]; photoCount: number; complaints: ReportRecord[] };
+export type EmailReportBatch = { period: ReportPeriod; blockedIds: string[]; blockedRecords?: BlockedCallSnapshot[]; photoCount: number; complaints: ReportRecord[]; cartDeliveries?: CartReportEntry[] };
+
+export function emailReportCount(batch: EmailReportBatch) {
+  return batch.blockedIds.length + batch.complaints.length + (batch.cartDeliveries?.length ?? 0);
+}
 
 export function hasReportTable(db: DatabaseSync, name: string) {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name));
@@ -27,7 +32,8 @@ export function emailReportCounts(db: DatabaseSync, period: ReportPeriod) {
   const count = hasReportTable(db, 'report_records') ? db.prepare(
     `SELECT count(*) AS total FROM report_records r WHERE r.record_type = 'complaint' AND ${withinPeriod}`,
   ).get(period.startDate, period.endDate)?.total : 0;
-  return { reportCount: blockedIds.length, photoCount, complaintCount: Number(count) };
+  const cartDeliveryCount = hasReportTable(db, 'cart_deliveries') ? cartReportCount(db, period) : 0;
+  return { reportCount: blockedIds.length, photoCount, complaintCount: Number(count), cartDeliveryCount };
 }
 
 function readEmailReports(db: DatabaseSync, period: ReportPeriod, formats: string[]): EmailReportBatch {
@@ -47,7 +53,9 @@ function readEmailReports(db: DatabaseSync, period: ReportPeriod, formats: strin
     if (!entry) throw new Error('Blocked-call details are unavailable.');
     return entry;
   });
-  return { period, ...blocked, blockedRecords, complaints };
+  const cartDeliveries = formats.includes('cart-delivery-xlsx') && hasReportTable(db, 'cart_deliveries')
+    ? cartReportEntries(db, period) : [];
+  return { period, ...blocked, blockedRecords, complaints, cartDeliveries };
 }
 
 export function selectEmailReports(db: DatabaseSync, period: ReportPeriod, formats: string[]) {
@@ -61,7 +69,10 @@ export function selectEmailReports(db: DatabaseSync, period: ReportPeriod, forma
 export function reportEmailMessage(batch: EmailReportBatch, formats: string[]) {
   const blocked = formats.some(format => format === 'pdf' || format === 'xlsx');
   const complaints = formats.includes('complaints-xlsx');
-  const title = blocked && complaints ? 'Blocked calls and complaints' : complaints ? 'Complaints' : 'Blocked calls';
+  const carts = formats.includes('cart-delivery-xlsx');
+  const subjects = [blocked && 'blocked calls', complaints && 'complaints', carts && 'cart deliveries'].filter(Boolean) as string[];
+  const subject = new Intl.ListFormat('en-CA', { type: 'conjunction' }).format(subjects);
+  const title = subject.charAt(0).toUpperCase() + subject.slice(1);
   const period = reportPeriodLabel(batch.period);
   const date = (day: string) => new Intl.DateTimeFormat('en-US', {
     month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC',
@@ -81,6 +92,12 @@ export function reportEmailMessage(batch: EmailReportBatch, formats: string[]) {
     sections.push('Complaints register (Excel)\n' + (count
       ? `The register contains ${count} ${count === 1 ? 'complaint' : 'complaints'} and the recorded resolution details.`
       : 'No complaints were recorded during this period.'));
+  }
+  if (carts) {
+    const count = batch.cartDeliveries?.length ?? 0;
+    sections.push('Cart delivery register (Excel)\n' + (count
+      ? `The register contains ${count} cart ${count === 1 ? 'entry' : 'entries'} with the recorded action, RPC# and cart photo.`
+      : 'No cart entries were recorded during this period.'));
   }
   sections.push('Regards,\nCollective Waste Solutions');
   return { subject: `[CM Reporting] ${title} - ${period}`, text: sections.join('\n\n') };

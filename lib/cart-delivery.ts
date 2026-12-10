@@ -23,6 +23,10 @@ export interface CartDelivery {
 
 export const CART_RPC_LIMIT = 250;
 
+export function cartReferenceNumber(sequence: number) {
+  return `CM-CART-${String(sequence).padStart(6, '0')}`;
+}
+
 export function barcodeRpcValue(raw: string) {
   const value = raw.trim();
   if (value.length > CART_RPC_LIMIT || !/^(?:RPC)?[0-9]+$/i.test(value)) return '';

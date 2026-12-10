@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { appPath } from './app-path.js';
-import { CART_RPC_LIMIT, type CartAction, type CartDirection, type CartDelivery } from './cart-delivery';
+import { CART_RPC_LIMIT, cartReferenceNumber, type CartAction, type CartDirection, type CartDelivery } from './cart-delivery';
 import { InputError } from './input-error';
 import { getDatabase, getPhotoStorage } from './local-storage';
 import { getLocationCatalogue } from './location-catalogue-store';
@@ -27,7 +27,7 @@ interface CartRow {
 
 function cartRecord(row: CartRow): CartDelivery {
   return {
-    id: row.id, referenceNumber: `CM-CART-${String(row.sequence).padStart(6, '0')}`,
+    id: row.id, referenceNumber: cartReferenceNumber(row.sequence),
     action: row.bin_action ?? row.action, registeredCommunity: row.registered_community, siteAddress: row.site_address,
     rpcNumber: row.rpc_number, recordedAt: row.recorded_at, recordedBy: row.recorded_by,
     photoName: row.photo_name, photoUrl: appPath(`/api/cart-deliveries/${row.id}/photo`),

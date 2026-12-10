@@ -5,6 +5,7 @@ export const EMAIL_REPORT_OPTIONS = [
   { value: 'pdf', label: 'Blocked-call PDF' },
   { value: 'xlsx', label: 'Blocked-call Excel' },
   { value: 'complaints-xlsx', label: 'Complaints Excel' },
+  { value: 'cart-delivery-xlsx', label: 'Cart delivery Excel' },
 ] as const;
 
 export type EmailReportFormat = typeof EMAIL_REPORT_OPTIONS[number]['value'];

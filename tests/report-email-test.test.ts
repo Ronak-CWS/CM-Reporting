@@ -41,6 +41,33 @@ describe('manual blocked-call email', () => {
     method, headers: { origin, 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
   });
 
+  it('previews an empty cart workbook and sends the selected period with its cart photo', async () => {
+    const empty = await download(new Request('https://cm.test/api/test?format=cart-delivery-xlsx&day=2026-11-08'));
+    expect(empty.status).toBe(200);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(Buffer.from(await empty.arrayBuffer()) as unknown as ExcelJS.Buffer);
+    expect(workbook.getWorksheet('Cart deliveries')?.getCell('A5').text).toContain('No cart entries');
+    expect(smtp.send).not.toHaveBeenCalled();
+    fixture.database.prepare(`INSERT INTO cart_deliveries (id,action,bin_action,registered_community,site_address,rpc_number,recorded_at,
+      recorded_by,photo_storage_key,photo_name,photo_type,photo_size,request_hash)
+      VALUES ('cart','delivered','replaced','Anzac','Test address','000314','2026-11-10T06:55:00.000Z','Driver',?,'cart.png','image/png',1000,'fixture')`).run(fixture.keys[0]);
+    const params = { startDate: '2026-11-08', endDate: '2026-11-09' };
+    const preview = await download(new Request('https://cm.test/api/test?format=cart-delivery-xlsx&' + new URLSearchParams(params)));
+    expect(preview.headers.get('Content-Disposition')).toContain('cart-deliveries-2026-11-08_to_2026-11-09.xlsx');
+    await workbook.xlsx.load(Buffer.from(await preview.arrayBuffer()) as unknown as ExcelJS.Buffer);
+    const sheet = workbook.getWorksheet('Cart deliveries')!;
+    expect(sheet.getCell('C5').text).toBe('Bin replaced');
+    expect(sheet.getCell('F5').text).toBe('000314');
+    expect(sheet.getImages()).toHaveLength(1);
+    expect(await (await GET(new Request('https://cm.test/api/test?day=2026-11-09'))).json()).toMatchObject({ cartDeliveryCount: 1 });
+    const formats = ['pdf', 'xlsx', 'complaints-xlsx', 'cart-delivery-xlsx'];
+    expect((await POST(jsonRequest({ from: 'test-sender@example.invalid', ...params, formats }))).status).toBe(200);
+    const message = smtp.send.mock.calls[0][0];
+    expect(message.attachments).toHaveLength(4);
+    expect(message.attachments[3].filename).toBe('cart-deliveries-2026-11-08_to_2026-11-09.xlsx');
+    expect(message.text).toContain('1 cart entry');
+  });
+
   it('sends the selected past date with both photo reports in one email to To and CC', async () => {
     fixture.database.prepare("UPDATE report_records SET occurred_at = '2026-11-09T10:00:00-07:00'").run();
     expect(await (await GET(request('GET'))).json()).toMatchObject({ day: '2026-11-10', reportCount: 0 });

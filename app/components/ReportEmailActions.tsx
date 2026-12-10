@@ -7,7 +7,7 @@ import { EMAIL_REPORT_OPTIONS, type EmailReportFormat } from '../../lib/email-re
 import AppIcon from './AppIcon';
 
 type Automatic = { enabled: boolean; to: string[]; cc: string[]; formats: EmailReportFormat[]; periodDays: number };
-type Settings = { recipients: string[]; cc: string[]; senders: string[]; automatic: Automatic; today: string; reportCount: number; photoCount: number; complaintCount: number; sendAt: string };
+type Settings = { recipients: string[]; cc: string[]; senders: string[]; automatic: Automatic; today: string; reportCount: number; photoCount: number; complaintCount: number; cartDeliveryCount: number; sendAt: string };
 type Result = { accepted: string[]; failed: Array<{ recipient: string; code: string }> };
 
 function Formats({ value, onChange, disabled, label }: { value: EmailReportFormat[]; onChange: (formats: EmailReportFormat[]) => void; disabled: boolean; label: string }) {
@@ -184,6 +184,7 @@ export default function ReportEmailActions() {
           <div><dt>Blocked calls</dt><dd>{ready ? settings.reportCount.toLocaleString() : '—'}</dd></div>
           <div><dt>Blocked-call photos</dt><dd>{ready ? settings.photoCount.toLocaleString() : '—'}</dd></div>
           <div><dt>Complaints</dt><dd>{ready ? settings.complaintCount.toLocaleString() : '—'}</dd></div>
+          <div><dt>Cart entries</dt><dd>{ready ? settings.cartDeliveryCount.toLocaleString() : '—'}</dd></div>
         </dl>
         <div className="report-email-actions__fields">
           <div className="form-field"><label htmlFor="manual-email-to">To</label>

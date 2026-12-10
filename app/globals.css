@@ -1755,7 +1755,7 @@ a.button {
 .report-email-actions__switch--on { color: var(--green-700); background: var(--green-100); border-color: #9dcdb6; }
 .report-email-actions__switch:focus-visible { outline: 3px solid var(--teal-600); outline-offset: 3px; }
 .report-email-actions__switch:disabled { opacity: .6; cursor: wait; }
-.report-email-actions__summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 22px 0; padding: 17px 20px; border: 1px solid var(--slate-200); border-radius: 13px; background: #f6fafb; }
+.report-email-actions__summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 22px 0; padding: 17px 20px; border: 1px solid var(--slate-200); border-radius: 13px; background: #f6fafb; }
 .report-email-actions__summary > div + div { padding-left: 20px; border-left: 1px solid var(--slate-200); }
 .report-email-actions__summary dt { color: var(--slate-500); font-size: .68rem; font-weight: 650; letter-spacing: .035em; text-transform: uppercase; }
 .report-email-actions__summary dd { margin: 6px 0 0; color: var(--navy-900); font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -1790,8 +1790,7 @@ a.button {
   .report-email-actions__heading { gap: 12px; }
   .report-email-actions__heading .export-card__mark { width: 40px; height: 40px; border-radius: 12px; }
   .report-email-actions__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 16px; }
-  .report-email-actions__summary > div:first-child { grid-column: 1 / -1; padding-bottom: 14px; border-bottom: 1px solid var(--slate-200); }
-  .report-email-actions__summary > div:nth-child(2) { padding-left: 0; border-left: 0; }
+  .report-email-actions__summary > div:nth-child(odd) { padding-left: 0; border-left: 0; }
   .report-email-actions__previews { width: 100%; }
   .report-email-actions__previews > .button { flex: 1 1 180px; }
   .report-email-actions__footer > .button { width: 100%; }

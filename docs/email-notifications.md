@@ -38,7 +38,7 @@ Install dependencies with `npm.cmd ci`, build with `npm.cmd run build`, and rest
 1. Sign in to the office dashboard on CWS WEB01 and open **Exports**.
 2. Under **Email reporting → Send manually**, choose **Single date** or **Date range**. Both ends of a range are included. Counts and previews use the selected Edmonton dates.
 3. Leave **To** blank to use `REPORT_EMAIL_TEST_TO` from the environment, or enter replacement recipients separated by commas or semicolons. Enter **CC** as needed; clear CC to send without copies. `REPORT_EMAIL_TEST_CC` optionally supplies initial manual CC, falling back to `REPORT_EMAIL_CC` if unset.
-4. Check any combination of **Blocked-call PDF**, **Blocked-call Excel** and **Complaints Excel**. Both blocked-call reports include saved photos. Each preview downloads the corresponding file for the selected dates.
+4. Choose the attachments and use their previews to download them for the selected dates. **Blocked-call PDF** and **Blocked-call Excel** include the saved call photos. **Complaints Excel** contains the complaints register. **Cart delivery Excel** contains the cart reference, Edmonton time, action, service address, community, RPC#, person who recorded the entry, and the cart photo. The same four choices are available under **Automatic attachments**.
 5. Choose `notifications@collectivewaste.ca` or `no-reply@collectivewaste.ca` in **From**, then select **Send email manually**. One message goes to all To and CC recipients, with both lists visible. Its subject starts with `[CM Reporting]`, without a TEST label.
 6. Check the inboxes and attachments. Relay acceptance alone does not prove inbox delivery.
 
@@ -70,7 +70,7 @@ Missing or corrupt photos, or a day too large to fit after resizing, produce `EA
 
 Run `npm.cmd run server:check` for configuration validation and `npm.cmd run email:check` on CWS WEB01 to check the SMTP connection using the configured authentication and encryption modes without sending mail. For smtp1 it should print `authentication: none; encryption: disabled (approved relay)`. The check cannot prove sender permission or inbox delivery.
 
-`ETIMEDOUT` means the connection/greeting/response timed out, `ETLS` means TLS failed, and `EENVELOPE` means the relay rejected sender or recipient. Ask IT to inspect relay logs if a test fails.
+`ETIMEDOUT` means a mail relay operation timed out. An SMTP greeting timeout happens before the app submits any recipients or attachments. Run the connection check on CWS WEB01 and give IT the time of the attempt so they can check the relay logs and the web server’s network access. `ETLS` identifies a TLS failure and `EENVELOPE` indicates a sender or recipient refusal.
 
 For `EATTACHMENT` or a failed report preview, run `npm.cmd run report:check` from the application directory on CWS WEB01. It loads the production environment and opens `reports.sqlite` read-only. It checks today's Edmonton report selection, the PDF engine/font, every saved photo, and the complete PDF against the shared attachment allowance. It sends no email, does not change records/photos or the outbox, and does not enable automatic delivery. Output includes the attachment allowance and per-image budget, and identifies the failing stage and photo number. It shows at most 20 issue examples along with the total issue count; it still checks every selected photo. Diagnostic errors can include private file paths; the check does not print SMTP credentials or contact SMTP.
 

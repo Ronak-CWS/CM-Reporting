@@ -18,7 +18,7 @@ function setup({ enabled = false, fail = false, partial = false } = {}) {
       ? Response.json({ error: 'Enter valid email addresses.' }, { status: 400 })
       : Response.json({ accepted: partial ? [] : [body.to || 'office@example.invalid'], failed: partial ? [{ recipient: 'office@example.invalid', code: 'ETIMEDOUT' }] : [] });
     return Response.json({ recipients: ['office@example.invalid'], cc: [], senders: ['test-sender@example.invalid', 'alternate@example.invalid'],
-      day: new URL(input, 'https://cm.test').searchParams.get('day') || '2026-11-10', today: '2026-11-10', reportCount: 3, photoCount: 3, complaintCount: 2, sendAt: '17:00', automatic });
+      day: new URL(input, 'https://cm.test').searchParams.get('day') || '2026-11-10', today: '2026-11-10', reportCount: 3, photoCount: 3, complaintCount: 2, cartDeliveryCount: 4, sendAt: '17:00', automatic });
   });
   vi.stubGlobal('fetch', fetch);
   render(<ReportEmailActions />);
@@ -87,21 +87,25 @@ describe('manual and automatic report email controls', () => {
     expect(screen.getByRole('button', { name: 'Send email manually' })).toHaveProperty('disabled', true);
     fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-11-05' } });
     const manual = within(screen.getByRole('group', { name: 'Manual attachments' }));
-    expect(manual.getAllByRole('checkbox')).toHaveLength(3);
+    expect(manual.getAllByRole('checkbox')).toHaveLength(4);
     await user.click(manual.getByLabelText('Blocked-call Excel'));
     await user.click(manual.getByLabelText('Complaints Excel'));
+    await user.click(manual.getByLabelText('Cart delivery Excel'));
+    expect(screen.getByRole('link', { name: 'Preview Cart delivery Excel' }).getAttribute('href'))
+      .toContain('startDate=2026-11-05&endDate=2026-11-06&format=cart-delivery-xlsx');
     const preview = await screen.findByRole('link', { name: 'Preview Complaints Excel' });
     expect(preview.getAttribute('href')).toContain('startDate=2026-11-05&endDate=2026-11-06&format=complaints-xlsx');
     await user.click(screen.getByRole('button', { name: 'Send email manually' }));
     const sent = fetch.mock.calls.find(([, options]) => options?.method === 'POST');
-    expect(JSON.parse(String(sent?.[1]?.body))).toMatchObject({ startDate: '2026-11-05', endDate: '2026-11-06', formats: ['pdf', 'xlsx', 'complaints-xlsx'] });
+    expect(JSON.parse(String(sent?.[1]?.body))).toMatchObject({ startDate: '2026-11-05', endDate: '2026-11-06', formats: ['pdf', 'xlsx', 'complaints-xlsx', 'cart-delivery-xlsx'] });
     await user.selectOptions(screen.getByLabelText('Automatic report period'), 'range');
     const auto = within(screen.getByRole('group', { name: 'Automatic attachments' }));
     await user.click(auto.getByLabelText('Blocked-call PDF'));
     await user.click(auto.getByLabelText('Complaints Excel'));
+    await user.click(auto.getByLabelText('Cart delivery Excel'));
     expect(screen.getByLabelText('Number of days')).toHaveProperty('value', '7');
     await user.click(screen.getByRole('button', { name: 'Save automatic settings' }));
-    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toMatchObject({ formats: ['complaints-xlsx'], periodDays: 7 });
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toMatchObject({ formats: ['complaints-xlsx', 'cart-delivery-xlsx'], periodDays: 7 });
     expect(screen.getByLabelText('Start date')).toHaveProperty('value', '2026-11-05');
   });
 

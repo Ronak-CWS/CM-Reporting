@@ -4,7 +4,7 @@ export function normalizedVehiclePlates(plates: string[]) {
   return plates.map((plate) => plate.trim().toUpperCase()).filter(Boolean);
 }
 
-export function vehiclePlateError(reason: BlockedReason, values: string[]) {
+export function vehiclePlateError(reason: Pick<BlockedReason, 'allowsVehiclePlates'>, values: string[]) {
   if (!reason.allowsVehiclePlates) return '';
   const plates = normalizedVehiclePlates(values);
   if (plates.some((plate) => plate.length > 32 || !/^[A-Z0-9][A-Z0-9 -]*$/.test(plate))) {

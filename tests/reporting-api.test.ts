@@ -115,6 +115,45 @@ describe('durable blocked call reports', () => {
     expect(csv).toContain(photo.url);
   });
 
+  it('edits blocked-call details together, keeps the original photo and rejects a stale edit', async () => {
+    const id = crypto.randomUUID();
+    const { record } = await (await POST(submission(id))).json() as { record: ReportRecord };
+    const edit = (version: string, changes: object) => PATCH(new Request('https://cm.test/api/records', {
+      method: 'PATCH', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, expectedUpdatedAt: version, changes }),
+    }));
+    const results = await Promise.all(['A', 'B'].map(notes => edit(record.updatedAt, { notes, scope: 'pickup',
+      siteAddress: '789 Other Road', registeredCommunity: 'Second community', reasonCode: 'oops_tag',
+      oopsTagReason: 'Contaminated cart', priority: 'High', occurredAt: '2026-10-27T12:43', employeeName: 'Dispatcher' })));
+    expect(results.map(response => response.status).sort()).toEqual([200, 409]);
+    const { record: updated } = await results.find(response => response.ok)!.json() as { record: ReportRecord };
+    expect(updated).toMatchObject({ registeredCommunity: 'Second community', siteAddress: '789 Other Road', priority: 'High',
+      occurredAt: '2026-10-27T12:43', employeeName: 'Dispatcher', rootCause: 'OOPs: Contaminated cart', photos: record.photos,
+      blockage: { scope: 'pickup', reasonCode: 'oops_tag', reasonLabel: 'OOPs: Contaminated cart', streetFrom: '', streetTo: '' } });
+    expect(updated.issueDescription).toBe(`Pickup location blocked: 789 Other Road. Reason: OOPs: Contaminated cart. ${updated.blockage!.notes}`);
+    for (const invalid of [{ siteAddress: 'Unknown location' }, { reasonCode: 'not a supported reason' }, { vehiclePlates: 'ABC123' },
+      { status: 'Resolved' }, { occurredAt: '2026-02-30T01:00' }, { requestHash: 'overwrite' }]) {
+      expect((await edit(updated.updatedAt, invalid)).status).toBe(400);
+    }
+    const retry = await (await POST(submission(id))).json() as { record: ReportRecord };
+    expect(retry.record).toEqual(updated);
+    expect(await photoFiles(id)).toHaveLength(1);
+  });
+
+  it('preserves retired reasons, out-of-catalogue addresses, and office-written descriptions when correcting an old call', async () => {
+    const { record } = await (await POST(submission())).json() as { record: ReportRecord };
+    const db = runtime.storage!.sqlite;
+    db.prepare("UPDATE report_blockages SET reason_code = 'old_fence', reason_label = 'Fence or enclosure blocking access' WHERE record_id = ?").run(record.id);
+    db.prepare("UPDATE report_records SET issue_description = 'Original field notes', site_address = 'Archived street' WHERE id = ?").run(record.id);
+    const response = await PATCH(new Request('https://cm.test/api/records', { method: 'PATCH', body: JSON.stringify({
+      id: record.id, expectedUpdatedAt: record.updatedAt, changes: { notes: 'Gate locked', rootCause: 'Latch damaged', assignedTo: 'Dispatch' },
+    }) }));
+    expect(response.status).toBe(200);
+    const { record: corrected } = await response.json() as { record: ReportRecord };
+    expect(corrected).toMatchObject({ siteAddress: 'Archived street', issueDescription: 'Original field notes', rootCause: 'Latch damaged',
+      blockage: { reasonCode: 'old_fence', reasonLabel: 'Fence or enclosure blocking access', notes: 'Gate locked' }, photos: record.photos });
+  });
+
   it('saves a retry only once and rejects a changed report using the same ID', async () => {
     const id = crypto.randomUUID();
     const first = await POST(submission(id));

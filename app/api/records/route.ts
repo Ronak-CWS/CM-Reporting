@@ -3,7 +3,7 @@ import { accessResponse, reportAuthorName } from '../../../lib/request-access';
 import { InputError } from '../../../lib/blocked-call-input';
 import { submitBlockedCall } from '../../../lib/blocked-call-submission';
 import { readReportBody } from '../../../lib/request-body';
-import { getLocationCatalogue } from '../../../lib/location-catalogue-store';
+import { registeredComplaintCommunity } from '../../../lib/complaint-edit';
 import { complaintCategoryError } from '../../../lib/complaint-options';
 import { parseReportFilters } from '../../../lib/report-filters';
 import {
@@ -12,6 +12,7 @@ import {
   queryReportWeeks,
   reportingOverview,
   updateReportRecord,
+  updateRecordFields,
 } from '../../../lib/reporting-store';
 import type {
   CreateReportRecordInput,
@@ -104,11 +105,7 @@ function parseCreateInput(payload: unknown): CreateReportRecordInput {
   if (input.recordType === 'complaint') {
     const categoryError = complaintCategoryError(input.category, input.categoryOtherReason);
     if (categoryError) throw new InputError(categoryError);
-    const catalogue = getLocationCatalogue();
-    if (!catalogue.available) throw new InputError('The community list is not available. Please contact the office.', 503);
-    const community = catalogue.resolveCommunity(input.registeredCommunity);
-    if (!community) throw new InputError('Choose a registered community from the service list.');
-    input.registeredCommunity = community;
+    input.registeredCommunity = registeredComplaintCommunity(input.registeredCommunity);
   }
 
   return input;
@@ -201,10 +198,18 @@ export async function PATCH(request: Request) {
   const denied = accessResponse(request);
   if (denied) return denied;
   try {
-    const input = parseUpdateInput(await request.json());
-    const record = await updateReportRecord(input);
+    const payload: unknown = await request.json();
+    const body = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+    if (Object.hasOwn(body, 'changes')) {
+      const id = textValue(body.id);
+      const expectedUpdatedAt = body.expectedUpdatedAt;
+      if (!id || typeof expectedUpdatedAt !== 'string') throw new InputError('Open the saved record before editing it.');
+      const record = await updateRecordFields(id, expectedUpdatedAt, body.changes);
+      return NextResponse.json({ record });
+    }
+    const record = await updateReportRecord(parseUpdateInput(body));
     return NextResponse.json({ record });
   } catch (error) {
-    return errorResponse(error, 400);
+    return errorResponse(error, error instanceof InputError ? error.status : 400);
   }
 }

@@ -42,7 +42,7 @@ beforeAll(async () => {
     (id, reference_number, record_type, occurred_at, reported_at, registered_community, category,
      employee_name, issue_description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run('legacy-complaint', 'CM-CMP-LEGACY', 'complaint', complaint.occurredAt, complaint.occurredAt,
-      complaint.registeredCommunity, 'Other', complaint.employeeName, 'Existing complaint details', complaint.occurredAt, complaint.occurredAt);
+      complaint.registeredCommunity, 'Other', complaint.employeeName, 'Existing complaint details', complaint.occurredAt, '');
 });
 beforeEach(() => { runtime.catalogueAvailable = true; });
 afterAll(async () => {
@@ -101,6 +101,82 @@ describe('complaint Other explanations', () => {
     }
     expect(await runtime.storage.database.prepare('SELECT body FROM report_email_outbox WHERE report_id = ?').bind(record.id).first())
       .toHaveProperty('body', expect.stringContaining(`Other category reason: ${reason}`));
+  });
+});
+
+async function savedRecord(response: Response): Promise<ReportRecord> {
+  return (await response.json() as { record: ReportRecord }).record;
+}
+
+function editComplaint(record: ReportRecord, changes: Record<string, unknown>) {
+  return PATCH(new Request('https://cm.test/api/records', {
+    method: 'PATCH', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: record.id, expectedUpdatedAt: record.updatedAt, changes }),
+  }));
+}
+
+describe('editing a logged complaint', () => {
+  it('persists corrections on the original record and includes them in the register and export', async () => {
+    const { record } = await (await submit()).json() as { record: ReportRecord };
+    const changes = {
+      occurredAt: '2026-10-03T08:45', registeredCommunity: 'test COMMUNITY', contactMedium: 'Email',
+      priority: 'High', category: 'Other', categoryOtherReason: 'Updated category explanation',
+      employeeName: 'New Employee', employeeTitle: 'Supervisor', customerName: '', customerAddress: '18 Updated Road',
+      customerContactInformation: '', issueDescription: 'Corrected missed pickup details', assignedTo: 'Dispatch',
+      status: 'Resolved', resolutionDescription: 'Pickup completed', resolvedAt: '2026-10-04T11:20',
+    };
+    const saved = await editComplaint(record, changes);
+    expect(saved.status).toBe(200);
+    const { record: updated } = await saved.json() as { record: ReportRecord };
+    expect(updated).toMatchObject({ ...changes, registeredCommunity: 'Test community', id: record.id,
+      referenceNumber: record.referenceNumber, createdAt: record.createdAt, reportedAt: record.reportedAt });
+    expect(updated.updatedAt).not.toBe(record.updatedAt);
+    runtime.storage!.close();
+    runtime.storage = createLocalStorage(directory);
+    const list = await (await GET(new Request('https://cm.test/api/records?type=complaint'))).json() as { records: ReportRecord[] };
+    expect(list.records.filter(item => item.id === record.id)).toEqual([updated]);
+    const csv = await (await exportRecords(new Request('https://cm.test/api/export?type=complaints'))).text();
+    expect(csv).toContain('18 Updated Road');
+    expect(csv).toContain('Updated category explanation');
+
+    const reopened = await editComplaint(updated, { status: 'Open', category: 'Service quality' });
+    expect(await savedRecord(reopened)).toMatchObject({ status: 'Open', resolvedAt: '', categoryOtherReason: '', customerAddress: '18 Updated Road' });
+  });
+
+  it('rejects invalid edits without saving any part of a change', async () => {
+    const { record } = await (await submit()).json() as { record: ReportRecord };
+    for (const invalid of [
+      { customerAddress: '  ' }, { status: 'Resolved' }, { category: 'Other' }, { registeredCommunity: 'Unknown' },
+      { occurredAt: '2026-02-30T10:00' }, { priority: 'Critical' }, { id: 'different-id' }, { customerName: null },
+    ]) {
+      expect((await editComplaint(record, { assignedTo: 'Pending validation', ...invalid })).status).toBe(400);
+    }
+    const response = await editComplaint(record, { customerName: 'Confirmed' });
+    expect(response.status).toBe(200);
+    expect(await savedRecord(response)).toMatchObject({ customerName: 'Confirmed', assignedTo: '', status: 'Open' });
+  });
+
+  it('keeps the winning edit and its Other explanation when two people save the same version', async () => {
+    const { record } = await (await submit()).json() as { record: ReportRecord };
+    const responses = await Promise.all(['First explanation', 'Second explanation'].map(categoryOtherReason =>
+      editComplaint(record, { category: 'Other', categoryOtherReason })));
+    expect(responses.map(response => response.status).sort()).toEqual([200, 409]);
+    const winner = await savedRecord(responses.find(response => response.ok)!);
+    const list = await (await GET(new Request('https://cm.test/api/records'))).json() as { records: ReportRecord[] };
+    expect(list.records.find(item => item.id === record.id)).toEqual(winner);
+  });
+
+  it('edits old complaints with missing fields even if the catalogue is offline and creates their Other detail on first edit', async () => {
+    const { records } = await (await GET(new Request('https://cm.test/api/records'))).json() as { records: ReportRecord[] };
+    const legacy = records.find(item => item.id === 'legacy-complaint')!;
+    runtime.catalogueAvailable = false;
+    const response = await editComplaint(legacy, { employeeName: 'Updated employee' });
+    expect(response.status).toBe(200);
+    const { record } = await response.json() as { record: ReportRecord };
+    expect(record.categoryOtherReason).toBe('');
+    const reason = await editComplaint(record, { categoryOtherReason: 'Archived complaint' });
+    expect(reason.status).toBe(200);
+    expect((await savedRecord(reason)).categoryOtherReason).toBe('Archived complaint');
   });
 });
 

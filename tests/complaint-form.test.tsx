@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReportingApp from '../app/ReportingApp';
 import { reportingWeekStart } from '../lib/report-weeks';
@@ -10,13 +10,31 @@ import locations from './fixtures/service-locations.json';
 vi.mock('next/image', () => ({ default: () => null }));
 const catalogue = createLocationCatalogue(locations);
 let submitted: Record<string, unknown>[];
+let patches: { id: string; expectedUpdatedAt: string; changes: Record<string, string> }[];
+let failNextEdit: boolean;
+
+function storedComplaint(payload: Record<string, unknown>) {
+  return { id: 'test-complaint', referenceNumber: 'CM-CMP-TEST', updatedAt: '2026-10-04T20:00:00Z', photos: [], ...payload };
+}
 
 beforeEach(() => {
   submitted = [];
+  patches = [];
+  failNextEdit = false;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, 'https://cm.test');
     if (url.pathname.endsWith('/api/locations')) {
       return Response.json(catalogue.search(url.searchParams.get('kind') as LocationKind, url.searchParams.get('q') || '', url.searchParams.get('community') || ''));
+    }
+    if (init?.method === 'PATCH') {
+      const patch = JSON.parse(String(init.body));
+      patches.push(patch);
+      if (failNextEdit) {
+        failNextEdit = false;
+        return Response.json({ error: 'Could not save the correction.' }, { status: 503 });
+      }
+      submitted[0] = { ...submitted[0], ...patch.changes, updatedAt: '2026-10-04T21:00:00Z' };
+      return Response.json({ record: storedComplaint(submitted[0]) });
     }
     if (init?.method === 'POST') {
       const payload = JSON.parse(String(init.body));
@@ -26,7 +44,7 @@ beforeEach(() => {
     if (url.searchParams.get('groupBy') === 'week') {
       return Response.json({ weeks: submitted.length ? [{ start: reportingWeekStart(), total: submitted.length }] : [], total: submitted.length });
     }
-    return Response.json({ records: submitted.map((payload) => ({ ...payload, id: 'test-complaint', referenceNumber: 'CM-CMP-TEST', photos: [] })), total: submitted.length, nextCursor: null });
+    return Response.json({ records: submitted.map(storedComplaint), total: submitted.length, nextCursor: null });
   }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -102,6 +120,43 @@ describe('complaint community selection', () => {
     await waitFor(() => expect(submitted).toHaveLength(1));
     expect(submitted[0]).toMatchObject({ registeredCommunity: 'Test community', recordType: 'complaint', employeeName: 'Test Staff', customerName: '', customerAddress: '456 Example Avenue', customerContactInformation: '' });
     expect(screen.queryByRole('dialog', { name: 'Log an inquiry or complaint' })).toBeNull();
+  });
+});
+
+describe('editing saved complaints', () => {
+  it('opens the clicked register field, retains a failed edit for retry, and displays it again on reopening', async () => {
+    const user = await openForm();
+    fillRequiredDetails();
+    await selectCommunity(user);
+    await user.click(screen.getByRole('button', { name: 'Save complaint' }));
+    const row = await screen.findByRole('button', { name: /^CM-CMP-TEST/ });
+    await user.click(within(row).getByText('456 Example Avenue'));
+    const detail = within(screen.getByRole('dialog'));
+    const address = detail.getByRole('combobox', { name: 'Customer address' });
+    expect(document.activeElement).toBe(address);
+    await user.clear(address);
+    await user.type(address, '89 Updated Avenue');
+    await user.click(detail.getByRole('button', { name: 'Edit Customer name' }));
+    await user.type(detail.getByRole('textbox', { name: 'Customer name' }), 'New customer');
+    failNextEdit = true;
+    await user.click(detail.getByRole('button', { name: 'Save changes' }));
+    expect((await detail.findByRole('alert')).textContent).toContain('Could not save');
+    expect(detail.getByRole('textbox', { name: 'Customer name' })).toHaveProperty('value', 'New customer');
+    await user.click(detail.getByRole('button', { name: 'Save changes' }));
+    await detail.findByRole('button', { name: 'Edit Customer name' });
+    expect(patches).toHaveLength(2);
+    expect(patches[1]).toEqual({ id: 'test-complaint', expectedUpdatedAt: '2026-10-04T20:00:00Z',
+      changes: { customerAddress: '89 Updated Avenue', customerName: 'New customer' } });
+    await user.click(detail.getByRole('button', { name: 'Close record' }));
+    const updatedRow = await screen.findByRole('button', { name: /^CM-CMP-TEST.*89 Updated Avenue/ });
+    await user.click(updatedRow);
+    const reopened = within(screen.getByRole('dialog'));
+    expect(reopened.getByRole('button', { name: 'Edit Customer name' }).textContent).toContain('New customer');
+    await user.click(reopened.getByRole('button', { name: 'Edit Customer name' }));
+    await user.clear(reopened.getByRole('textbox', { name: 'Customer name' }));
+    await user.click(reopened.getByRole('button', { name: 'Cancel' }));
+    expect(reopened.getByRole('button', { name: 'Edit Customer name' }).textContent).toContain('New customer');
+    expect(patches).toHaveLength(2);
   });
 });
 

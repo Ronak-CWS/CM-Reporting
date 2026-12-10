@@ -1,4 +1,4 @@
-import { BLOCKED_CALL_SERVICE, findBlockedReason, blockageScopeLabel } from './blocked-call-options';
+import { BLOCKED_CALL_SERVICE, findBlockedReason, describeBlockage } from './blocked-call-options';
 import type { BlockageScope, CreateReportRecordInput } from './report-types';
 import { edmontonTimestamp } from './report-time';
 import { normalizedVehiclePlates, vehiclePlateError } from './vehicle-plates';
@@ -49,13 +49,8 @@ export function parseBlockedCallInput(payload: unknown, now = new Date()): Creat
     if (plateError) throw new InputError(plateError);
     vehiclePlates = normalizedVehiclePlates(plates).join(', ');
   }
-  const section = [streetFrom && `from ${streetFrom}`, streetTo && `to ${streetTo}`].filter(Boolean).join(' ');
-  const issueDescription = [
-    `${blockageScopeLabel(scope)} blocked: ${approvedLocation.siteAddress}${section ? ` (${section})` : ''}.`,
-    `Reason: ${reasonLabel}.`,
-    vehiclePlates && `Vehicle plates: ${vehiclePlates}.`,
-    notes,
-  ].filter(Boolean).join(' ');
+  const blockage = { scope, reasonCode: reason.code, reasonLabel, streetFrom, streetTo, notes, vehiclePlates };
+  const issueDescription = describeBlockage(approvedLocation.siteAddress, blockage);
 
   return {
     recordType: 'daily', occurredAt: edmontonTimestamp(now), ...approvedLocation,
@@ -65,6 +60,6 @@ export function parseBlockedCallInput(payload: unknown, now = new Date()): Creat
     customerAddress: '', customerContactInformation: '', issueDescription,
     rootCause: reasonLabel, correctiveAction: '', resolutionDescription: '',
     resolutionDueAt: '', resolvedAt: '', assignedTo: '',
-    blockage: { scope, reasonCode: reason.code, reasonLabel, streetFrom, streetTo, notes, vehiclePlates },
+    blockage,
   };
 }

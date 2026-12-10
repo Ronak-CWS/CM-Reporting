@@ -45,6 +45,8 @@ describe('lazy register', () => {
     expect(document.querySelector('.record-table__head')?.textContent).toContain('Street address');
     fireEvent.click(row);
     expect(onOpenRecord).toHaveBeenCalledWith(record);
+    fireEvent.click(screen.getByText('53 POPLAR CRESCENT'));
+    expect(onOpenRecord).toHaveBeenLastCalledWith(record, 'siteAddress');
   });
 
   it.each(['complaint', 'daily'] as const)('starts %s with no filters, opens this week, and loads older weeks only on demand', async (mode) => {

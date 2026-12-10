@@ -4,13 +4,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { appPath } from './app-path.js';
 import { reportingFetch } from './reporting-fetch';
 import type { ReportPage } from './report-filters';
+import type { ReportRecord } from './report-types';
 
-interface PageState extends ReportPage { key: string; loading: boolean; error: string }
-const emptyPage: PageState = { key: '', records: [], total: 0, nextCursor: null, loading: false, error: '' };
+type RecordsPage<T> = Omit<ReportPage, 'records'> & { records: T[] };
+type PageState<T> = RecordsPage<T> & { key: string; loading: boolean; error: string };
+const emptyPage: PageState<never> = { key: '', records: [], total: 0, nextCursor: null, loading: false, error: '' };
 
-export function useRecordPage(query: string, revision: number, enabled = true) {
-  const key = `${query}:${revision}`;
-  const [state, setState] = useState<PageState>(emptyPage);
+export function useRecordPage<T extends { id: string } = ReportRecord>(query: string, revision: number, enabled = true, endpoint = '/api/records') {
+  const key = `${endpoint}:${query}:${revision}`;
+  const [state, setState] = useState<PageState<T>>(emptyPage);
   const activeRequest = useRef<AbortController | null>(null);
   const busy = useRef(false);
   const loadPage = useCallback(async (cursor: string | null = null) => {
@@ -22,8 +24,8 @@ export function useRecordPage(query: string, revision: number, enabled = true) {
     try {
       const params = new URLSearchParams(query);
       if (cursor) params.set('cursor', cursor);
-      const response = await reportingFetch(appPath(`/api/records?${params}`), { cache: 'no-store', signal: controller.signal });
-      const result = await response.json() as ReportPage & { error?: string };
+      const response = await reportingFetch(appPath(`${endpoint}?${params}`), { cache: 'no-store', signal: controller.signal });
+      const result = await response.json() as RecordsPage<T> & { error?: string };
       if (!response.ok) throw new Error(result.error || 'The records could not be loaded. Please try again.');
       if (controller.signal.aborted) return;
       setState((previous) => {
@@ -38,7 +40,7 @@ export function useRecordPage(query: string, revision: number, enabled = true) {
     } finally {
       if (activeRequest.current === controller) { activeRequest.current = null; busy.current = false; }
     }
-  }, [enabled, key, query]);
+  }, [enabled, endpoint, key, query]);
 
   useEffect(() => {
     // Debounce a search before querying the complete register.

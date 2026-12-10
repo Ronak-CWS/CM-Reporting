@@ -1,6 +1,9 @@
 import { getDatabase, getPhotoStorage, type StorageDatabase } from './local-storage';
 import { appPath } from './app-path.js';
 import { InputError } from './input-error';
+import { asText, mapRow } from './report-record-row';
+import { parseBlockedCallChanges } from './blocked-call-edit';
+import { parseComplaintChanges } from './complaint-edit';
 import { EVIDENCE_SCHEMA_SQL } from './evidence-schema';
 import { EMAIL_OUTBOX_SQL } from './email-outbox.js';
 import { reportEmailStatements } from './report-email';
@@ -78,7 +81,7 @@ async function initializeSchema(database: StorageDatabase) {
   await database.prepare('PRAGMA optimize').run();
 }
 
-async function ensureSchema() {
+export async function ensureSchema() {
   const database = getDatabase();
   if (!schemaInitializations.has(database)) {
     schemaInitializations.set(database, initializeSchema(database).catch((error) => {
@@ -87,45 +90,6 @@ async function ensureSchema() {
     }));
   }
   await schemaInitializations.get(database);
-}
-
-function asText(value: unknown) {
-  return typeof value === 'string' ? value : value == null ? '' : String(value);
-}
-
-function mapRow(row: DatabaseRow): ReportRecord {
-  return {
-    id: asText(row.id),
-    referenceNumber: asText(row.reference_number),
-    recordType: asText(row.record_type) === 'complaint' ? 'complaint' : 'daily',
-    occurredAt: asText(row.occurred_at),
-    reportedAt: asText(row.reported_at),
-    registeredCommunity: asText(row.registered_community),
-    siteAddress: asText(row.site_address),
-    routeNumber: asText(row.route_number),
-    serviceType: asText(row.service_type),
-    category: asText(row.category),
-    categoryOtherReason: '',
-    priority: ReportRecordPriority(asText(row.priority)),
-    status: ReportRecordStatus(asText(row.status)),
-    contactMedium: asText(row.contact_medium),
-    employeeName: asText(row.employee_name),
-    employeeTitle: asText(row.employee_title),
-    customerName: asText(row.customer_name),
-    customerAddress: asText(row.customer_address),
-    customerContactInformation: asText(row.customer_contact_information),
-    issueDescription: asText(row.issue_description),
-    rootCause: asText(row.root_cause),
-    correctiveAction: asText(row.corrective_action),
-    resolutionDescription: asText(row.resolution_description),
-    resolutionDueAt: asText(row.resolution_due_at),
-    resolvedAt: asText(row.resolved_at),
-    assignedTo: asText(row.assigned_to),
-    createdAt: asText(row.created_at),
-    updatedAt: asText(row.updated_at),
-    blockage: null,
-    photos: [],
-  };
 }
 
 function mapPhoto(row: DatabaseRow): ReportPhoto {
@@ -196,16 +160,6 @@ export async function readReportPhoto(recordId: string, photoId: string) {
   if (!row) return null;
   const object = await getPhotoStorage().get(asText(row.storage_key));
   return object ? { object, photo: mapPhoto(row) } : null;
-}
-
-function ReportRecordPriority(value: string): ReportRecord['priority'] {
-  return value === 'Low' || value === 'High' || value === 'Urgent'
-    ? value
-    : 'Normal';
-}
-
-function ReportRecordStatus(value: string): ReportRecord['status'] {
-  return value === 'In progress' || value === 'Resolved' ? value : 'Open';
 }
 
 function buildReferenceNumber(recordType: ReportRecord['recordType'], occurredAt: string) {
@@ -441,6 +395,52 @@ export async function createReportRecord(input: CreateReportRecordInput, photos:
 
   return { ...input, id, referenceNumber, reportedAt: now, createdAt: now, updatedAt: now,
     resolvedAt, photos: storedPhotos.map(({ id: photoId, fileName, contentType, size, url }) => ({ id: photoId, fileName, contentType, size, url })) };
+}
+
+export async function updateRecordFields(id: string, expectedUpdatedAt: string, payload: unknown) {
+  await ensureSchema();
+  const database = getDatabase();
+  const row = await database.prepare(`
+    SELECT r.*, d.category_other_reason FROM report_records r
+    LEFT JOIN report_complaint_details d ON d.record_id = r.id WHERE r.id = ?
+  `).bind(id).first<DatabaseRow>();
+  if (!row) throw new InputError('The selected record no longer exists.', 404);
+  const current = mapRow(row);
+  const conflict = 'Someone else updated this record. Reopen it to review the latest values before saving.';
+  if (current.updatedAt !== expectedUpdatedAt) throw new InputError(conflict, 409);
+
+  const isComplaint = current.recordType === 'complaint';
+  if (!isComplaint) await attachEvidence([current]);
+  const parsed = isComplaint ? { fields: parseComplaintChanges(payload, current), blockage: null } : parseBlockedCallChanges(payload, current);
+  const { categoryOtherReason, ...fields }: Partial<Record<string, string>> = parsed.fields;
+  // Both parsers return allowlisted columns. User-supplied values are always bound.
+  const assignments = Object.keys(fields).map((name) => name.replace(/[A-Z]/g, (letter) => '_' + letter.toLowerCase()) + ' = ?');
+  assignments.push('updated_at = ?');
+  const updatedAt = new Date(Math.max(Date.now(), (Date.parse(current.updatedAt) || 0) + 1)).toISOString();
+  const statements = [database.prepare(`
+    UPDATE report_records SET ${assignments.join(', ')}
+    WHERE id = ? AND updated_at = ? RETURNING *
+  `).bind(...Object.values(fields) as string[], updatedAt, id, expectedUpdatedAt)];
+  if (categoryOtherReason !== undefined) {
+    // changes() refers to the guarded UPDATE in this same transaction, including for legacy rows without a detail record.
+    statements.push(database.prepare(`
+      INSERT INTO report_complaint_details (record_id, category_other_reason)
+      SELECT ?, ? WHERE changes() = 1
+      ON CONFLICT(record_id) DO UPDATE SET category_other_reason = excluded.category_other_reason
+    `).bind(id, categoryOtherReason));
+  }
+  if (parsed.blockage) {
+    const b = parsed.blockage;
+    statements.push(database.prepare(`
+      UPDATE report_blockages SET scope = ?, reason_code = ?, reason_label = ?, street_from = ?, street_to = ?, notes = ?, vehicle_plates = ?
+      WHERE record_id = ? AND changes() = 1
+    `).bind(b.scope, b.reasonCode, b.reasonLabel, b.streetFrom, b.streetTo, b.notes, b.vehiclePlates, id));
+  }
+  const [updated] = await database.batch<DatabaseRow>(statements);
+  if (!updated.results.length) throw new InputError(conflict, 409);
+  const [record] = await attachEvidence([mapRow(updated.results[0])]);
+  record.categoryOtherReason = categoryOtherReason ?? current.categoryOtherReason;
+  return record;
 }
 
 export async function updateReportRecord(input: UpdateReportRecordInput) {

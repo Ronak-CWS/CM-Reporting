@@ -7,6 +7,8 @@ import type { SignedInUser } from '../lib/auth-store';
 import BlockedCallWizard from './components/BlockedCallWizard';
 import LocationAutocomplete from './components/LocationAutocomplete';
 import ReportPhotoPreview from './components/ReportPhotoPreview';
+import RecordEditor from './components/RecordEditor';
+import { BLOCKED_CALL_FIELDS, type RecordChanges, type RecordFieldName } from '../lib/blocked-call-fields';
 import ReportEmailActions from './components/ReportEmailActions';
 import AppIcon, { type AppIconName } from './components/AppIcon';
 import DateFilter from './components/DateFilter';
@@ -14,9 +16,11 @@ import MultiSelectFilter from './components/MultiSelectFilter';
 import { useRecordPage } from '../lib/use-record-page';
 import { useReportWeeks } from '../lib/use-report-weeks';
 import { reportingWeekLabel, reportingWeekQuery, reportingWeekStart, type ReportWeek } from '../lib/report-weeks';
-import { dateFilterError, dateFilterParams, PRIORITIES, EMPTY_OVERVIEW, type DateFilter as DateFilterValue, type ReportingOverview } from '../lib/report-filters';
+import { dateFilterError, dateFilterParams, PRIORITIES, STATUSES as STATUS_OPTIONS, EMPTY_OVERVIEW, type DateFilter as DateFilterValue, type ReportingOverview } from '../lib/report-filters';
 import { blockageScopeLabel } from '../lib/blocked-call-options';
-import { COMPLAINT_CATEGORIES, COMPLAINT_OTHER_REASON_LIMIT, complaintCategoryError } from '../lib/complaint-options';
+import {
+  COMPLAINT_CATEGORIES, COMPLAINT_OTHER_REASON_LIMIT, CONTACT_MEDIA, complaintCategoryError, isComplaintField,
+} from '../lib/complaint-options';
 import {
   type FormEvent,
   useCallback,
@@ -31,27 +35,17 @@ import type {
   RecordStatus,
   RecordPriority,
   RecordType,
-  UpdateReportRecordInput,
 } from '../lib/report-types';
 
 type View = 'dashboard' | 'daily' | 'complaints' | 'exports';
 type FormMode = RecordType | null;
 
-const CONTACT_MEDIA = [
-  'Phone call',
-  'Email',
-  'Live chat',
-  'Web form',
-  'In person',
-  'Other',
-];
-
-const STATUS_OPTIONS: RecordStatus[] = ['Open', 'In progress', 'Resolved'];
+type OpenRecord = (record: ReportRecord, field?: RecordFieldName) => void;
 
 const NAV_ITEMS: Array<{ id: View; label: string }> = [
   { id: 'dashboard', label: 'Dashboard' },
-  { id: 'daily', label: 'Daily reports' },
   { id: 'complaints', label: 'Complaints' },
+  { id: 'daily', label: 'Blocked Calls' },
   { id: 'exports', label: 'Exports' },
 ];
 
@@ -87,36 +81,18 @@ function monthStartDateKey() {
   return `${parts.year}-${parts.month}-01`;
 }
 
-function formatDateTime(value: string) {
+function formatDateTime(value: string, includeYear = true) {
   if (!value) return 'Not recorded';
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value.replace('T', ' ');
-  }
+  // Complaint form entries already contain Edmonton wall time, regardless of the viewer's time zone.
+  const localEntry = /^\d{4}-\d{2}-\d{2}T[\d:.]+$/.test(value);
+  const date = new Date(localEntry ? `${value}Z` : value);
+  if (Number.isNaN(date.getTime())) return value.replace('T', ' ');
 
   return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Edmonton',
+    timeZone: localEntry ? 'UTC' : 'America/Edmonton',
     month: 'short',
     day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(date);
-}
-
-function formatShortDateTime(value: string) {
-  if (!value) return 'Not recorded';
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value.replace('T', ' ');
-  }
-
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Edmonton',
-    month: 'short',
-    day: 'numeric',
+    year: includeYear ? 'numeric' : undefined,
     hour: 'numeric',
     minute: '2-digit',
   }).format(date);
@@ -171,12 +147,12 @@ async function readApiResponse<T>(response: Response): Promise<T> {
 }
 
 function StatusPill({ status }: { status: RecordStatus }) {
-  return <span className={`status-pill status-pill--${statusClass(status)}`}>{status}</span>;
+  return <span data-record-field="status" className={`status-pill status-pill--${statusClass(status)}`}>{status}</span>;
 }
 
 function PriorityPill({ priority }: { priority: ReportRecord['priority'] }) {
   return (
-    <span className={`priority-pill priority-pill--${priority.toLowerCase()}`}>
+    <span data-record-field="priority" className={`priority-pill priority-pill--${priority.toLowerCase()}`}>
       {priority}
     </span>
   );
@@ -334,7 +310,7 @@ function DashboardView({
                     <small>{record.referenceNumber} · {record.registeredCommunity}</small>
                   </span>
                   <StatusPill status={record.status} />
-                  <time>{formatShortDateTime(record.occurredAt)}</time>
+                  <time>{formatDateTime(record.occurredAt, false)}</time>
                 </button>
               ))}
             </div>
@@ -382,7 +358,7 @@ function DashboardView({
 
 function RegisterWeek({ week, mode, query, revision, current, initiallyOpen, onOpenRecord }: {
   week: ReportWeek; mode: RecordType; query: string; revision: number;
-  current: boolean; initiallyOpen: boolean; onOpenRecord: (record: ReportRecord) => void;
+  current: boolean; initiallyOpen: boolean; onOpenRecord: OpenRecord;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   const [visited, setVisited] = useState(initiallyOpen);
@@ -419,20 +395,24 @@ function RegisterWeek({ week, mode, query, revision, current, initiallyOpen, onO
           <span>{isComplaint ? 'Resolution' : 'Owner'}</span><span>Status</span>
         </div>
         <div className="record-table">
-          {page.records.map((record) => <button className="record-row" type="button" key={record.id} onClick={() => onOpenRecord(record)}>
-            <span className="record-cell record-cell--reference"><strong>{record.referenceNumber}</strong><small>{formatShortDateTime(record.occurredAt)}</small></span>
-            <span className="record-cell record-cell--customer">
-              <strong>{isComplaint ? record.registeredCommunity : record.blockage ? blockageScopeLabel(record.blockage.scope) : record.category}</strong>
+          {page.records.map((record) => <button className="record-row" type="button" key={record.id} onClick={(event) => {
+            const field = event.target instanceof Element && event.target.closest<HTMLElement>('[data-record-field]')?.dataset.recordField;
+            if (field && (isComplaint ? isComplaintField(field) : Object.hasOwn(BLOCKED_CALL_FIELDS, field))) onOpenRecord(record, field as RecordFieldName);
+            else onOpenRecord(record);
+          }}>
+            <span className="record-cell record-cell--reference"><strong>{record.referenceNumber}</strong><small data-record-field="occurredAt">{formatDateTime(record.occurredAt, false)}</small></span>
+            <span className="record-cell record-cell--customer" data-record-field="registeredCommunity">
+              <strong data-record-field={isComplaint ? 'registeredCommunity' : record.blockage ? 'scope' : 'category'}>{isComplaint ? record.registeredCommunity : record.blockage ? blockageScopeLabel(record.blockage.scope) : record.category}</strong>
               {!isComplaint ? <small>{record.registeredCommunity}</small> : null}
             </span>
-            <span className="record-cell record-cell--address"><small className="record-cell__mobile-label">{isComplaint ? 'Address' : 'Street address'}</small><strong>{(isComplaint ? record.customerAddress : record.siteAddress) || 'Not recorded'}</strong></span>
-            <span className="record-cell record-cell--description">
+            <span className="record-cell record-cell--address" data-record-field={isComplaint ? 'customerAddress' : 'siteAddress'}><small className="record-cell__mobile-label">{isComplaint ? 'Address' : 'Street address'}</small><strong>{(isComplaint ? record.customerAddress : record.siteAddress) || 'Not recorded'}</strong></span>
+            <span className="record-cell record-cell--description" data-record-field="issueDescription">
               <strong>{record.issueDescription}</strong>
-              <small>{isComplaint ? record.contactMedium : record.photos?.length ? `${record.photos.length} ${record.photos.length === 1 ? 'photo' : 'photos'}` : 'No photos'}</small>
+              <small data-record-field={isComplaint ? 'contactMedium' : ''}>{isComplaint ? record.contactMedium : record.photos?.length ? `${record.photos.length} ${record.photos.length === 1 ? 'photo' : 'photos'}` : 'No photos'}</small>
             </span>
-            <span className="record-cell record-cell--resolution">
+            <span className="record-cell record-cell--resolution" data-record-field={isComplaint ? 'resolutionDescription' : 'assignedTo'}>
               <strong>{isComplaint ? record.resolutionDescription || 'Pending' : record.assignedTo || 'Unassigned'}</strong>
-              <small>{isComplaint ? resolutionTiming(record) : record.correctiveAction || 'No action recorded'}</small>
+              <small data-record-field={isComplaint ? 'resolutionDescription' : 'correctiveAction'}>{isComplaint ? resolutionTiming(record) : record.correctiveAction || 'No action recorded'}</small>
             </span>
             <span className="record-cell record-cell--status"><PriorityPill priority={record.priority} /><StatusPill status={record.status} /></span>
           </button>)}
@@ -455,7 +435,7 @@ export function RegisterView({
   mode: RecordType;
   revision: number;
   onCreate: () => void;
-  onOpenRecord: (record: ReportRecord) => void;
+  onOpenRecord: OpenRecord;
 }) {
   const isComplaint = mode === 'complaint';
   const [search, setSearch] = useState('');
@@ -721,7 +701,7 @@ function ComplaintFormModal({
                     }} />
                 </div>
                 <Field label="Contact medium" name="contactMedium" required><select id="contactMedium" name="contactMedium" defaultValue="" required><option value="" disabled>Choose contact method</option>{CONTACT_MEDIA.map((option) => <option key={option}>{option}</option>)}</select></Field>
-                <Field label="Priority" name="priority" required><select id="priority" name="priority" defaultValue="Normal" required>{['Low', 'Normal', 'High', 'Urgent'].map((option) => <option key={option}>{option}</option>)}</select></Field>
+                <Field label="Priority" name="priority" required><select id="priority" name="priority" defaultValue="Normal" required>{PRIORITIES.map((option) => <option key={option}>{option}</option>)}</select></Field>
                 <Field label="Inquiry or complaint category" name="category" required fullWidth><select id="category" name="category" value={category} onChange={(event) => { setCategory(event.target.value); setCategoryOtherReason(''); }} required><option value="" disabled>Choose category</option>{COMPLAINT_CATEGORIES.map((option) => <option key={option}>{option}</option>)}</select></Field>
                 {category === 'Other' ? <Field label="Explain the other reason" name="categoryOtherReason" required fullWidth hint={`Explain why this inquiry or complaint does not fit the listed categories. Maximum ${COMPLAINT_OTHER_REASON_LIMIT} characters.`}>
                   <textarea id="categoryOtherReason" name="categoryOtherReason" rows={3} required maxLength={COMPLAINT_OTHER_REASON_LIMIT} value={categoryOtherReason} onChange={(event) => setCategoryOtherReason(event.target.value)} />
@@ -770,24 +750,18 @@ function ComplaintFormModal({
   );
 }
 
-function DetailItem({ label, value }: { label: string; value: React.ReactNode }) {
-  if (!value) return null;
-  return (
-    <div className="detail-item">
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </div>
-  );
-}
-
 function RecordDetails({
   record,
+  initialField,
   onClose,
   onUpdated,
+  onRefresh,
 }: {
   record: ReportRecord;
+  initialField?: RecordFieldName;
   onClose: () => void;
   onUpdated: (record: ReportRecord) => void;
+  onRefresh: () => void;
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -796,48 +770,40 @@ function RecordDetails({
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' && !event.defaultPrevented && !saving) onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose]);
+  }, [onClose, saving]);
 
-  async function handleUpdate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function saveUpdate(changes: RecordChanges) {
+    if (saving) return false;
     setSaving(true);
     setError('');
-    const values = Object.fromEntries(new FormData(event.currentTarget).entries());
-    const payload: UpdateReportRecordInput = {
-      id: record.id,
-      status: String(values.status ?? 'Open') as RecordStatus,
-      assignedTo: String(values.assignedTo ?? '').trim(),
-      correctiveAction: String(values.correctiveAction ?? '').trim(),
-      resolutionDescription: String(values.resolutionDescription ?? '').trim(),
-      resolutionDueAt: String(values.resolutionDueAt ?? '').trim(),
-      resolvedAt: String(values.resolvedAt ?? '').trim(),
-    };
-
     try {
       const response = await reportingFetch(appPath('/api/records'), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ id: record.id, expectedUpdatedAt: record.updatedAt, changes }),
       });
+      if (response.status === 409) onRefresh();
       const result = await readApiResponse<{ record: ReportRecord }>(response);
       onUpdated(result.record);
-      setSaving(false);
+      return true;
     } catch (updateError) {
       setError(apiErrorMessage(updateError));
+      return false;
+    } finally {
       setSaving(false);
     }
   }
 
   return (
     <div className="drawer-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.currentTarget === event.target) onClose();
+      if (event.currentTarget === event.target && !saving) onClose();
     }}>
       <aside className="record-drawer" role="dialog" aria-modal="true" aria-labelledby="record-detail-title">
         <header className="record-drawer__header">
@@ -846,52 +812,12 @@ function RecordDetails({
             <h2 id="record-detail-title">{record.referenceNumber}</h2>
             <span>{formatDateTime(record.occurredAt)}</span>
           </div>
-          <button className="icon-button" type="button" onClick={onClose} aria-label="Close record">×</button>
+          <button className="icon-button" type="button" onClick={onClose} disabled={saving} aria-label="Close record">×</button>
         </header>
 
         <div className="record-drawer__body">
-          <div className="detail-status-row">
-            <PriorityPill priority={record.priority} />
-            <StatusPill status={record.status} />
-          </div>
-
-          <section className="detail-section">
-            <h3>Record details</h3>
-            <dl className="detail-grid">
-              <DetailItem label="Registered community" value={record.registeredCommunity} />
-              <DetailItem label="Category" value={record.category} />
-              <DetailItem label="Other category reason" value={record.categoryOtherReason} />
-              <DetailItem label="Blockage" value={record.blockage && blockageScopeLabel(record.blockage.scope)} />
-              <DetailItem label="Blocked-call reason" value={record.blockage?.reasonLabel} />
-              <DetailItem label="Street section from" value={record.blockage?.streetFrom} />
-              <DetailItem label="Street section to" value={record.blockage?.streetTo} />
-              <DetailItem label="Vehicle plates" value={record.blockage?.vehiclePlates} />
-              <DetailItem label="Site address" value={record.siteAddress} />
-              <DetailItem label="Route" value={record.routeNumber} />
-              <DetailItem label="Service" value={record.serviceType} />
-              <DetailItem label="Logged by" value={[record.employeeName, record.employeeTitle].filter(Boolean).join(' · ')} />
-              <DetailItem label="Assigned to" value={record.assignedTo} />
-              <DetailItem label="Resolution timing" value={resolutionTiming(record)} />
-            </dl>
-          </section>
-
-          {record.recordType === 'complaint' ? (
-            <section className="detail-section">
-              <h3>Customer and contact</h3>
-              <dl className="detail-grid">
-                <DetailItem label="Contact medium" value={record.contactMedium} />
-                <DetailItem label="Customer" value={record.customerName} />
-                <DetailItem label="Address" value={record.customerAddress} />
-                <DetailItem label="Contact information" value={record.customerContactInformation} />
-              </dl>
-            </section>
-          ) : null}
-
-          <section className="detail-section">
-            <h3>{record.recordType === 'complaint' ? 'Inquiry or complaint' : 'Blocked call details'}</h3>
-            <p className="detail-prose">{record.issueDescription}</p>
-            {record.rootCause ? <><h4>Root cause</h4><p className="detail-prose">{record.rootCause}</p></> : null}
-          </section>
+          <RecordEditor record={record} initialField={initialField} saving={saving} error={error}
+            onClearError={() => setError('')} timing={resolutionTiming(record)} onSave={saveUpdate} />
 
           {record.photos?.length ? (
             <section className="detail-section">
@@ -912,37 +838,6 @@ function RecordDetails({
 
           {record.blockage ? <a className="button button--secondary" href={appPath(`/api/records/${encodeURIComponent(record.id)}/report`)} target="_blank" rel="noreferrer">Download report PDF with photos</a> : null}
 
-          <form className="resolution-form" onSubmit={handleUpdate}>
-            <h3>Resolution and follow-up</h3>
-            {error ? <div className="form-error" role="alert">{error}</div> : null}
-            <div className="form-grid form-grid--single">
-              <Field label="Status" name="detail-status" required>
-                <select id="detail-status" name="status" defaultValue={record.status} required>
-                  {STATUS_OPTIONS.map((option) => <option key={option}>{option}</option>)}
-                </select>
-              </Field>
-              <Field label="Assigned to" name="detail-assigned">
-                <input id="detail-assigned" name="assignedTo" type="text" defaultValue={record.assignedTo} />
-              </Field>
-              {record.recordType === 'daily' ? (
-                <Field label="Corrective action" name="detail-corrective-action">
-                  <textarea id="detail-corrective-action" name="correctiveAction" rows={4} defaultValue={record.correctiveAction} />
-                </Field>
-              ) : null}
-              <Field label="Resolution description" name="detail-resolution-description">
-                <textarea id="detail-resolution-description" name="resolutionDescription" rows={4} defaultValue={record.resolutionDescription} />
-              </Field>
-              {record.recordType === 'daily' ? (
-                <Field label="Resolution due" name="detail-resolution-due">
-                  <input id="detail-resolution-due" name="resolutionDueAt" type="datetime-local" defaultValue={record.resolutionDueAt} />
-                </Field>
-              ) : null}
-              <Field label="Date and time resolved" name="detail-resolved-at">
-                <input id="detail-resolved-at" name="resolvedAt" type="datetime-local" defaultValue={record.resolvedAt} />
-              </Field>
-            </div>
-            <button className="button button--primary button--wide" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save update'}</button>
-          </form>
         </div>
       </aside>
     </div>
@@ -959,6 +854,7 @@ export default function ReportingApp({ user = null, reporterName = user?.name ||
   const [loadError, setLoadError] = useState('');
   const [formMode, setFormMode] = useState<FormMode>(null);
   const [selectedRecord, setSelectedRecord] = useState<ReportRecord | null>(null);
+  const [selectedField, setSelectedField] = useState<RecordFieldName>();
   const [toast, setToast] = useState('');
 
   const loadRecords = useCallback(async () => {
@@ -990,9 +886,18 @@ export default function ReportingApp({ user = null, reporterName = user?.name ||
     return () => window.clearTimeout(timeout);
   }, [toast]);
 
-  function handleCreated(record: ReportRecord) {
+  function openRecord(record: ReportRecord, field?: RecordFieldName) {
+    setSelectedRecord(record);
+    setSelectedField(field);
+  }
+
+  function refreshRecords() {
     setRevision((current) => current + 1);
     void loadRecords();
+  }
+
+  function handleCreated(record: ReportRecord) {
+    refreshRecords();
     if (record.recordType === 'complaint') setFormMode(null);
     setView(record.recordType === 'complaint' ? 'complaints' : 'daily');
     if (record.recordType === 'complaint') setToast(`${record.referenceNumber} saved successfully.`);
@@ -1000,8 +905,7 @@ export default function ReportingApp({ user = null, reporterName = user?.name ||
 
   function handleUpdated(record: ReportRecord) {
     setSelectedRecord(record);
-    setRevision((current) => current + 1);
-    void loadRecords();
+    refreshRecords();
     setToast(`${record.referenceNumber} updated.`);
   }
 
@@ -1092,7 +996,7 @@ export default function ReportingApp({ user = null, reporterName = user?.name ||
               overview={overview}
               loading={loading}
               onCreate={setFormMode}
-              onOpenRecord={setSelectedRecord}
+              onOpenRecord={openRecord}
               onChangeView={setView}
             />
           ) : null}
@@ -1102,7 +1006,7 @@ export default function ReportingApp({ user = null, reporterName = user?.name ||
               key={view}
               revision={revision}
               onCreate={() => setFormMode('daily')}
-              onOpenRecord={setSelectedRecord}
+              onOpenRecord={openRecord}
             />
           ) : null}
           {view === 'complaints' ? (
@@ -1111,7 +1015,7 @@ export default function ReportingApp({ user = null, reporterName = user?.name ||
               key={view}
               revision={revision}
               onCreate={() => setFormMode('complaint')}
-              onOpenRecord={setSelectedRecord}
+              onOpenRecord={openRecord}
             />
           ) : null}
           {view === 'exports' ? <ExportsView /> : null}
@@ -1119,7 +1023,8 @@ export default function ReportingApp({ user = null, reporterName = user?.name ||
       </section>
 
       {formMode === 'complaint' ? <ComplaintFormModal reporterName={reporterName} onClose={() => setFormMode(null)} onSaved={handleCreated} /> : null}
-      {selectedRecord ? <RecordDetails record={selectedRecord} onClose={() => setSelectedRecord(null)} onUpdated={handleUpdated} /> : null}
+      {selectedRecord ? <RecordDetails key={selectedRecord.id} record={selectedRecord} initialField={selectedField}
+        onClose={() => setSelectedRecord(null)} onUpdated={handleUpdated} onRefresh={refreshRecords} /> : null}
       {toast ? <div className="toast" role="status">{toast}</div> : null}
     </main>
   );

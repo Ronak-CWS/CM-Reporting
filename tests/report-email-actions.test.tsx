@@ -123,6 +123,8 @@ describe('manual and automatic report email controls', () => {
     await screen.findByLabelText('Report date');
     await user.click(screen.getByRole('button', { name: 'Send email manually' }));
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('ETIMEDOUT'));
+    expect(screen.getByRole('alert').textContent).toContain('reporting server');
+    expect(screen.getByRole('alert').textContent).not.toContain('Check these addresses');
     expect(screen.queryByRole('status')).toBeNull();
   });
 });

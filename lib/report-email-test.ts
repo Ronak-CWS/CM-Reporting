@@ -55,6 +55,7 @@ export async function sendReportEmail(sender: string, options: ReportDateInput &
       attachmentFilenames: attachments.map((item) => item.filename) };
   } catch (error) {
     return { accepted: [], failed: all.map((recipient) => ({ recipient, code: safeEmailErrorCode(error) })),
+      ...((error as { timeoutStage?: string } | null)?.timeoutStage === 'greeting' ? { timeoutStage: 'greeting' } : {}),
       attachmentFilenames: attachments.map((item) => item.filename) };
   }
 }

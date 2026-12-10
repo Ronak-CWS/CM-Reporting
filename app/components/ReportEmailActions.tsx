@@ -8,7 +8,7 @@ import AppIcon from './AppIcon';
 
 type Automatic = { enabled: boolean; to: string[]; cc: string[]; formats: EmailReportFormat[]; periodDays: number };
 type Settings = { recipients: string[]; cc: string[]; senders: string[]; automatic: Automatic; today: string; reportCount: number; photoCount: number; complaintCount: number; cartDeliveryCount: number; sendAt: string };
-type Result = { accepted: string[]; failed: Array<{ recipient: string; code: string }> };
+type Result = { accepted: string[]; failed: Array<{ recipient: string; code: string }>; timeoutStage?: 'greeting' };
 
 function Formats({ value, onChange, disabled, label }: { value: EmailReportFormat[]; onChange: (formats: EmailReportFormat[]) => void; disabled: boolean; label: string }) {
   return <fieldset className="report-email-actions__formats" disabled={disabled}>
@@ -207,8 +207,15 @@ export default function ReportEmailActions() {
       </form>
       {result?.accepted.length ? <p className="report-email-actions__message report-email-actions__message--success" role="status">The relay accepted the email for {result.accepted.join(', ')}. Check those inboxes and the attachments.</p> : null}
       {result?.failed.length ? <div className="report-email-actions__message report-email-actions__message--error" role="alert">
-        <p>The relay did not accept these recipients:</p><ul>{result.failed.map(({ recipient, code }) => <li key={recipient}>{recipient} ({code})</li>)}</ul>
-        <p>Check these addresses before trying again. Recipients already accepted may have received the email.</p>
+        {result.failed.every(failure => failure.code === 'ETIMEDOUT') ? <>
+          <p>{result.timeoutStage === 'greeting'
+            ? 'The mail relay timed out before sending its SMTP greeting (ETIMEDOUT). The connection ended before the email could be submitted.'
+            : 'The mail relay timed out (ETIMEDOUT). Delivery is unconfirmed.'}</p>
+          <p>Check the relay connection from the reporting server before retrying.</p>
+        </> : <>
+          <p>The relay did not accept these recipients:</p><ul>{result.failed.map(({ recipient, code }) => <li key={recipient}>{recipient} ({code})</li>)}</ul>
+          <p>Check these addresses before trying again. Recipients already accepted may have received the email.</p>
+        </>}
       </div> : null}
     </> : loading ? <p className="report-email-actions__loading">Loading email settings...</p> : null}
     {error ? <p className="report-email-actions__message report-email-actions__message--error" role="alert">{error}</p> : null}

@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { getLocalStorage } from './local-storage';
 import { InputError } from './input-error';
 import { emailReportAttachments } from './report-email-attachments.js';
-import { blockedCallsForDay, selectedReportDay } from './daily-blocked-call-email.js';
+import { selectedReportPeriod, reportPeriodLabel, type ReportDateInput } from './email-report-options';
+import { reportEmailMessage, selectEmailReports } from './email-report-data';
 import { reportTestRecipients, smtpConfig, testEmailSenders } from './smtp-config.js';
 import { emailRecipientLists, emailRecipients, emailReportFormats } from './report-email-settings.js';
 import { safeEmailErrorCode, sendEmail } from './smtp.js';
@@ -25,17 +26,16 @@ export function emailDeliveryConfig() {
     senders: testEmailSenders() };
 }
 
-export async function sendReportEmail(sender: string, options: { to?: unknown; cc?: unknown; day?: unknown; formats?: unknown } = {}) {
+export async function sendReportEmail(sender: string, options: ReportDateInput & { to?: unknown; cc?: unknown; formats?: unknown } = {}) {
   const { sqlite, directory } = getLocalStorage();
-  const day = selectedReportDay(options.day);
+  const period = selectedReportPeriod(options);
   const formats = emailReportFormats(options.formats);
   const { recipients: defaults, cc: defaultCc, senders } = emailDeliveryConfig();
   if (!senders.includes(sender)) throw new InputError('Choose one of the approved sender addresses.');
   const to = options.to === undefined || (typeof options.to === 'string' && !options.to.trim()) ? defaults : emailRecipients(options.to);
   const copies = options.cc === undefined ? defaultCc : emailRecipients(options.cc, { optional: true });
   const recipients = emailRecipientLists(to, copies);
-  const batch = blockedCallsForDay(sqlite, day);
-  const id = `blocked-day:${batch.day}`;
+  const id = `blocked-day:${reportPeriodLabel(period, '_to_')}`;
   // Persist the limit across processes and restarts; parallel clicks cannot send twice.
   sqlite.exec(`CREATE TABLE IF NOT EXISTS report_email_test_sender_limits (
     report_id TEXT NOT NULL, sender TEXT NOT NULL, next_allowed_at INTEGER NOT NULL, PRIMARY KEY (report_id, sender))`);
@@ -44,12 +44,12 @@ export async function sendReportEmail(sender: string, options: { to?: unknown; c
   const claimed = sqlite.prepare(`INSERT INTO report_email_test_sender_limits (report_id, sender, next_allowed_at) VALUES (?, ?, ?)
     ON CONFLICT(report_id, sender) DO UPDATE SET next_allowed_at = excluded.next_allowed_at
     WHERE report_email_test_sender_limits.next_allowed_at <= ? RETURNING report_id`).get(id, sender, now + 60000, now);
-  if (!claimed) throw new InputError('An email was recently requested for this date and sender. Wait one minute before sending again.', 429);
-  const attachments = await emailReportAttachments(sqlite, directory, batch.ids, batch.day, formats);
+  if (!claimed) throw new InputError('An email was recently requested for these dates and sender. Wait one minute before sending again.', 429);
+  const batch = selectEmailReports(sqlite, period, formats);
+  const attachments = await emailReportAttachments(sqlite, directory, batch, formats);
   const all = [...recipients.to, ...recipients.cc];
   try {
-    const delivery = await sendEmail({ ...recipients, subject: `[CM Reporting] Blocked calls - ${batch.day}`,
-      text: `Blocked calls for ${batch.day} (America/Edmonton): ${batch.ids.length} report(s), ${batch.photoCount} photo(s).\n\nThe attached report files include the saved photos.`,
+    const delivery = await sendEmail({ ...recipients, ...reportEmailMessage(batch, formats),
       messageId: `<cm-manual-${randomUUID()}@collectivewaste.ca>`, attachments }, { testFrom: sender });
     return { accepted: delivery?.accepted || all, failed: (delivery?.rejected || []).map((recipient: string) => ({ recipient, code: 'EENVELOPE' })),
       attachmentFilenames: attachments.map((item) => item.filename) };

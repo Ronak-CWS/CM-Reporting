@@ -4,7 +4,9 @@ import { emailDeliveryConfig, sendReportEmail } from '../../../../lib/report-ema
 import { automaticEmailSettings, saveAutomaticEmailSettings } from '../../../../lib/report-email-settings.js';
 import { readReportBody } from '../../../../lib/request-body';
 import { safeEmailErrorCode } from '../../../../lib/smtp.js';
-import { blockedCallsForDay, selectedReportDay, dailyEmailTime } from '../../../../lib/daily-blocked-call-email.js';
+import { dailyEmailTime } from '../../../../lib/daily-blocked-call-email.js';
+import { reportPeriodFromQuery, selectedReportDay } from '../../../../lib/email-report-options';
+import { emailReportCounts } from '../../../../lib/email-report-data';
 import { getLocalStorage } from '../../../../lib/local-storage';
 import { isReportSizeError } from '../../../../lib/report-limits.js';
 
@@ -17,8 +19,9 @@ export async function GET(request: Request) {
   if (denied) return denied;
   try {
     const { sqlite } = getLocalStorage();
-    const batch = blockedCallsForDay(sqlite, selectedReportDay(new URL(request.url).searchParams.get('day')));
-    return Response.json({ ...emailDeliveryConfig(), day: batch.day, today: selectedReportDay(undefined), reportCount: batch.ids.length, photoCount: batch.photoCount,
+    const now = new Date();
+    const period = reportPeriodFromQuery(new URL(request.url).searchParams, now);
+    return Response.json({ ...emailDeliveryConfig(), day: period.startDate, ...period, today: selectedReportDay(undefined, now), ...emailReportCounts(sqlite, period),
       sendAt: dailyEmailTime(), automatic: automaticEmailSettings(sqlite) }, { headers });
   } catch (error) {
     return Response.json({ error: error instanceof InputError ? error.message : 'Email is not configured. Check the server SMTP settings, sender and recipients.' },
@@ -40,7 +43,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const code = safeEmailErrorCode(error);
     return Response.json({ error: error instanceof InputError ? error.message : isReportSizeError(error)
-      ? 'The selected reports exceed the attachment size limit. Try one format or ask the administrator to review the size limit.' : code === 'EATTACHMENT'
+      ? 'The selected reports exceed the attachment size limit. Choose a shorter date range or fewer attachments.' : code === 'EATTACHMENT'
       ? 'The report files could not be prepared with all photos. Check the saved photos and try again.'
       : 'The email could not be sent. Check the server email settings and try again.', code },
     { status: error instanceof InputError ? error.status : 503,

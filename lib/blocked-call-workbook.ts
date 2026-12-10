@@ -2,6 +2,8 @@ import ExcelJS from 'exceljs';
 import { blockedCallDetailRows, cleanReportText, dailyBlockedCallReports } from './blocked-call-report.js';
 import { reportImageBudget, reportPhotoCopies } from './report-attachment.js';
 import { reportAttachmentLimitBytes, reportSizeError } from './report-limits.js';
+import { asReportPeriod, reportPeriodLabel, type ReportPeriod } from './email-report-options.ts';
+import type { BlockedCallSnapshot } from './email-report-data.ts';
 import type { DatabaseSync } from 'node:sqlite';
 
 const GREEN = 'FF0A5947';
@@ -26,13 +28,17 @@ function wrap(value: string, width: number) {
 }
 
 /** Photo-inclusive daily workbook; existing register exports remain available. */
-export async function dailyBlockedCallWorkbook(database: DatabaseSync, directory: string, ids: string[], day: string, maxReportBytes = reportAttachmentLimitBytes()) {
+export async function dailyBlockedCallWorkbook(database: DatabaseSync, directory: string, records: string[] | BlockedCallSnapshot[], day: string | ReportPeriod, maxReportBytes = reportAttachmentLimitBytes()) {
   try {
-    const entries = dailyBlockedCallReports(database, ids, day);
+    const period = asReportPeriod(day);
+    const multiDay = period.startDate !== period.endDate;
+    const title = multiDay ? 'Blocked-call report' : 'Daily blocked-call report';
+    const label = reportPeriodLabel(period);
+    const entries = dailyBlockedCallReports(database, records, period);
     const photoCount = entries.reduce((total, entry) => total + entry.photos.length, 0);
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'Collective Waste Solutions';
-    workbook.title = `Daily blocked-call report - ${day}`;
+    workbook.title = `${title} - ${label}`;
     const margins = { left: .35, right: .35, top: .35, bottom: .35, header: .15, footer: .15 };
     const summary = workbook.addWorksheet('Summary', {
       properties: { tabColor: { argb: GREEN } },
@@ -44,20 +50,20 @@ export async function dailyBlockedCallWorkbook(database: DatabaseSync, directory
       views: [{ state: 'frozen', ySplit: 3, showGridLines: false }],
       pageSetup: { paperSize: LETTER, orientation: 'portrait', scale: 100, printTitlesRow: '1:3', margins },
     });
-    summary.columns = [25, 8, 19, 27, 23, 17, 15, 10].map((width) => ({ width }));
+    summary.columns = [25, multiDay ? 22 : 8, 19, 27, 23, 17, 15, 10].map((width) => ({ width }));
     details.columns = Array.from({ length: 12 }, () => ({ width: 8 }));
     for (const sheet of [summary, details]) {
       sheet.getRow(1).height = 7;
       sheet.getRow(2).height = 23;
-      sheet.getCell('A2').value = sheet === summary ? 'Daily blocked-call report' : 'Blocked-call details and photos';
+      sheet.getCell('A2').value = sheet === summary ? title : 'Blocked-call details and photos';
       sheet.getCell('A2').font = { name: 'Arial', size: 15, bold: true, color: { argb: GREEN } };
-      sheet.getCell('A3').value = `${day}. ${entries.length} calls. ${photoCount} photos. Times: America/Edmonton.`;
+      sheet.getCell('A3').value = `${label}. ${entries.length} calls. ${photoCount} photos. Times: America/Edmonton.`;
       sheet.getCell('A3').font = { name: 'Arial', size: 10, color: { argb: INK } };
       sheet.getRow(3).height = 20;
       sheet.headerFooter.oddFooter = '&LCM Reporting&RPage &P of &N';
     }
     const header = summary.getRow(4);
-    header.values = ['Reference', 'Time', 'Community', 'Location', 'Reason', 'Reported by', 'Status / priority', 'Photos'];
+    header.values = ['Reference', multiDay ? 'Date and time' : 'Time', 'Community', 'Location', 'Reason', 'Reported by', 'Status / priority', 'Photos'];
     header.height = 28;
     header.eachCell((cell) => {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: GREEN } };
@@ -163,7 +169,7 @@ export async function dailyBlockedCallWorkbook(database: DatabaseSync, directory
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: index % 2 ? 'FFF4F7F5' : 'FFFFFFFF' } };
         cell.alignment = { wrapText: true, vertical: 'middle', horizontal: column === 8 ? 'right' : 'left' };
       });
-      row.getCell(2).numFmt = 'hh:mm';
+      row.getCell(2).numFmt = multiDay ? 'yyyy-mm-dd hh:mm' : 'hh:mm';
       // Summary cells must remain fully readable for unusually long addresses.
       const longest = [report.reference_number, '', report.registered_community, report.site_address || report.customer_address,
         blockage.reason_label, report.employee_name, `${report.status} / ${report.priority}`, '']
@@ -171,15 +177,15 @@ export async function dailyBlockedCallWorkbook(database: DatabaseSync, directory
       row.height = Math.max(30, Math.min(409, longest * 12.5 + 5));
     }
     if (!entries.length) {
-      summary.getCell('A5').value = 'No blocked calls recorded for this date.';
-      details.getCell('A4').value = 'No blocked calls recorded for this date.';
+      summary.getCell('A5').value = 'No blocked calls recorded for the selected dates.';
+      details.getCell('A4').value = 'No blocked calls recorded for the selected dates.';
     }
     summary.autoFilter = { from: 'A4', to: `H${Math.max(4, entries.length + 4)}` };
     summary.pageSetup.printArea = `A1:H${Math.max(5, entries.length + 4)}`;
     details.pageSetup.printArea = `A1:L${Math.max(4, detailRow - 1)}`;
     const content = Buffer.from(await workbook.xlsx.writeBuffer());
     if (content.length > maxReportBytes) throw reportSizeError(`Prepared Excel report is ${content.length} bytes; the attachment limit is ${maxReportBytes} bytes.`);
-    return [{ filename: `blocked-calls-${day}.xlsx`, content,
+    return [{ filename: `blocked-calls-${reportPeriodLabel(period, '_to_')}.xlsx`, content,
       contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }];
   } catch (error) {
     throw Object.assign(new Error('The Excel report could not be prepared with all of its photos.', { cause: error }), { code: 'EATTACHMENT' });

@@ -1759,7 +1759,7 @@ a.button {
 .report-email-actions__summary > div + div { padding-left: 20px; border-left: 1px solid var(--slate-200); }
 .report-email-actions__summary dt { color: var(--slate-500); font-size: .68rem; font-weight: 650; letter-spacing: .035em; text-transform: uppercase; }
 .report-email-actions__summary dd { margin: 6px 0 0; color: var(--navy-900); font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.report-email-actions__summary time { font-size: 1.05rem; }
+.report-email-actions__fields + .report-email-actions__fields { margin-top: 16px; }
 .report-email-actions__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .report-email-actions .form-field { min-width: 0; }
 .report-email-actions .form-field > label { color: var(--navy-700); font-size: .72rem; font-weight: 700; }

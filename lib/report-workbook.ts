@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
-import { reportDescription } from './report-description';
-import { edmontonTimestamp } from './report-time';
+import { reportDescription } from './report-description.ts';
+import { edmontonTimestamp } from './report-time.ts';
 import type { ReportRecord } from './report-types';
 
 type ExportType = 'daily' | 'complaints';

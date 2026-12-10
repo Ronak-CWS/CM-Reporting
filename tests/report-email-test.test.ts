@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEmailFixture } from './helpers/email-fixture.mjs';
+import { cloneEmailFixtureReport, createEmailFixture } from './helpers/email-fixture.mjs';
 import { PDFDocument } from 'pdf-lib';
 import { privatePhotoPath } from '../lib/photo-path';
 import * as reportAttachments from '../lib/report-attachment.js';
@@ -51,6 +51,9 @@ describe('manual blocked-call email', () => {
     expect(smtp.send).toHaveBeenCalledOnce();
     const message = smtp.send.mock.calls[0][0];
     expect(message).toMatchObject({ to: ['one@example.invalid', 'two@example.invalid'], cc: ['copy@example.invalid'], subject: '[CM Reporting] Blocked calls - 2026-11-09' });
+    expect(message.text).toContain('on November 9, 2026');
+    expect(message.text).toContain('Blocked-call report (PDF and Excel)\n1 blocked call was recorded, with 2 photos.');
+    expect(message.text).not.toContain('Complaints register');
     expect(message.attachments.map((item: { filename: string }) => item.filename)).toEqual(['blocked-calls-2026-11-09.pdf', 'blocked-calls-2026-11-09.xlsx']);
     expect((await PDFDocument.load(message.attachments[0].content)).getPageCount()).toBe(1);
     const workbook = new ExcelJS.Workbook();
@@ -58,6 +61,79 @@ describe('manual blocked-call email', () => {
     expect(workbook.getWorksheet('Details and photos')?.getImages()).toHaveLength(2);
     expect(workbook.getWorksheet('Summary')?.getCell('A3').text).toContain('2026-11-09. 1 calls. 2 photos.');
     expect(await (await GET(request('GET'))).json()).toMatchObject({ automatic: { enabled: false, to: ['automatic@example.invalid'], cc: [], formats: ['pdf'] } });
+  });
+
+  it('previews and emails all three files for the inclusive Edmonton range', async () => {
+    const db = fixture.database;
+    await cloneEmailFixtureReport(fixture, { occurred_at: '2026-11-08T23:58:00-07:00', reference_number: 'BLOCK-FIRST' });
+    const addComplaint = db.prepare(`INSERT INTO report_records (id, reference_number, record_type, occurred_at, reported_at,
+      registered_community, category, employee_name, issue_description, created_at, updated_at)
+      VALUES (?, ?, 'complaint', ?, '', 'Test', 'Other', 'Dispatch', 'Details', '', '')`);
+    for (const [id, date] of [['before', '2026-11-07T23:59'], ['first', '2026-11-08T00:00'], ['last', '2026-11-10T23:59'], ['after', '2026-11-11T00:00']]) {
+      addComplaint.run(id, 'COMPLAINT-' + id, date);
+    }
+    db.prepare('INSERT INTO report_complaint_details (record_id, category_other_reason) VALUES (?, ?)').run('first', 'Written reason');
+    const dates = { startDate: '2026-11-08', endDate: '2026-11-10' };
+    const query = new URLSearchParams(dates);
+    expect(await (await GET(new Request('https://cm.test/api/test?' + query))).json()).toMatchObject({
+      ...dates, reportCount: 2, photoCount: 4, complaintCount: 2,
+    });
+    const preview = await download(new Request('https://cm.test/api/test?' + query + '&format=complaints-xlsx'));
+    expect(preview.headers.get('Content-Disposition')).toContain('complaints-2026-11-08_to_2026-11-10.xlsx');
+    expect(smtp.send).not.toHaveBeenCalled();
+    const response = await POST(jsonRequest({ from: 'test-sender@example.invalid', ...dates, formats: ['pdf', 'xlsx', 'complaints-xlsx'] }));
+    expect(response.status).toBe(200);
+    const [message] = smtp.send.mock.calls[0];
+    expect(message.text).toContain('from November 8, 2026 through November 10, 2026, inclusive');
+    expect(message.text).toContain('2 blocked calls were recorded, with 4 photos.');
+    expect(message.text).toContain('Complaints register (Excel)\nThe register contains 2 complaints');
+    expect(message.subject).toContain('Blocked calls and complaints - 2026-11-08 to 2026-11-10');
+    expect(message.attachments.map((item: { filename: string }) => item.filename)).toEqual([
+      'blocked-calls-2026-11-08_to_2026-11-10.pdf', 'blocked-calls-2026-11-08_to_2026-11-10.xlsx', 'complaints-2026-11-08_to_2026-11-10.xlsx',
+    ]);
+    expect((await PDFDocument.load(message.attachments[0].content)).getTitle()).toBe('Blocked-call report');
+    const blocked = new ExcelJS.Workbook();
+    await blocked.xlsx.load(message.attachments[1].content);
+    const summary = blocked.getWorksheet('Summary')!;
+    expect(summary.getCell('A5').text).toBe('BLOCK-FIRST');
+    expect(summary.getCell('B5').numFmt).toContain('yyyy-mm-dd');
+    expect(blocked.getWorksheet('Details and photos')?.getImages()).toHaveLength(4);
+    for (const buffer of [message.attachments[2].content, Buffer.from(await preview.arrayBuffer())]) {
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(buffer);
+      const sheet = workbook.getWorksheet('Exhibit 7 complaints')!;
+      expect(sheet.getCell('A3').text).toContain('2026-11-08 to 2026-11-10');
+      expect([sheet.getCell('A6').text, sheet.getCell('A7').text]).toEqual(['COMPLAINT-last', 'COMPLAINT-first']);
+      expect(sheet.actualRowCount).toBeLessThanOrEqual(7);
+      expect(sheet.getCell('J7').text).toContain('Written reason');
+    }
+  });
+
+  it('can send just complaints even when a blocked-call photo is unavailable', async () => {
+    await rm(privatePhotoPath(fixture.directory, fixture.keys[0]));
+    const response = await POST(jsonRequest({ from: 'test-sender@example.invalid', formats: ['complaints-xlsx'] }));
+    expect(response.status).toBe(200);
+    const [email] = smtp.send.mock.calls[0];
+    expect(email.text).toContain('No complaints were recorded during this period.');
+    expect(email.text).not.toContain('Blocked-call report');
+    expect(email.subject).toBe('[CM Reporting] Complaints - 2026-11-10');
+    expect(email.attachments.map((file: { filename: string }) => file.filename)).toEqual(['complaints-2026-11-10.xlsx']);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(email.attachments[0].content);
+    expect(workbook.getWorksheet('Exhibit 7 complaints')?.getCell('A6').text).toContain('No records');
+  });
+
+  it.each([
+    { startDate: '2026-11-09' }, { endDate: '2026-11-09' }, { startDate: '2026-11-10', endDate: '2026-11-08' },
+    { startDate: '2026-11-10', endDate: '2026-11-11' }, { startDate: '2026-02-30', endDate: '2026-11-10' },
+    { day: '2026-11-08', startDate: '2026-11-09', endDate: '2026-11-10' },
+  ])('rejects invalid periods in counts, previews and sends (%#)', async dates => {
+    const query = new URLSearchParams(Object.entries(dates));
+    const request = new Request('https://cm.test/api/test?' + query);
+    expect((await GET(request)).status).toBe(400);
+    expect((await download(request)).status).toBe(400);
+    expect((await POST(jsonRequest({ from: 'test-sender@example.invalid', ...dates }))).status).toBe(400);
+    expect(smtp.send).not.toHaveBeenCalled();
   });
 
   it('supports Excel alone and clears default CC for a manual send', async () => {

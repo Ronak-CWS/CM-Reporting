@@ -7,18 +7,18 @@ import ReportEmailActions from '../app/components/ReportEmailActions';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 function setup({ enabled = false, fail = false, partial = false } = {}) {
-  let automatic = { enabled, to: ['automatic@example.invalid'], cc: [], formats: ['pdf'] };
+  let automatic = { enabled, to: ['automatic@example.invalid'], cc: [], formats: ['pdf'], periodDays: 1 };
   const fetch = vi.fn(async (input: string, options?: RequestInit) => {
     const body = JSON.parse(String(options?.body || '{}'));
     if (options?.method === 'PATCH') {
-      automatic = { enabled: body.enabled, to: body.to === undefined ? automatic.to : body.to.split(','), cc: body.cc ? body.cc.split(',') : [], formats: body.formats || automatic.formats };
+      automatic = { enabled: body.enabled, to: body.to === undefined ? automatic.to : body.to.split(','), cc: body.cc ? body.cc.split(',') : [], formats: body.formats || automatic.formats, periodDays: body.periodDays ?? automatic.periodDays };
       return Response.json({ automatic });
     }
     if (options?.method === 'POST') return fail
       ? Response.json({ error: 'Enter valid email addresses.' }, { status: 400 })
       : Response.json({ accepted: partial ? [] : [body.to || 'office@example.invalid'], failed: partial ? [{ recipient: 'office@example.invalid', code: 'ETIMEDOUT' }] : [] });
     return Response.json({ recipients: ['office@example.invalid'], cc: [], senders: ['test-sender@example.invalid', 'alternate@example.invalid'],
-      day: new URL(input, 'https://cm.test').searchParams.get('day') || '2026-11-10', today: '2026-11-10', reportCount: 3, photoCount: 3, sendAt: '17:00', automatic });
+      day: new URL(input, 'https://cm.test').searchParams.get('day') || '2026-11-10', today: '2026-11-10', reportCount: 3, photoCount: 3, complaintCount: 2, sendAt: '17:00', automatic });
   });
   vi.stubGlobal('fetch', fetch);
   render(<ReportEmailActions />);
@@ -31,12 +31,12 @@ describe('manual and automatic report email controls', () => {
     const { fetch, user } = setup();
     const date = await screen.findByLabelText('Report date');
     fireEvent.change(date, { target: { value: '2026-11-09' } });
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Preview PDF' }).getAttribute('href')).toBe('/cm-reporting/api/email/blocked-calls/report?day=2026-11-09&format=pdf'));
-    expect(screen.getByRole('link', { name: 'Preview Excel' }).getAttribute('href')).toBe('/cm-reporting/api/email/blocked-calls/report?day=2026-11-09&format=xlsx');
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Preview Blocked-call PDF' }).getAttribute('href')).toBe('/cm-reporting/api/email/blocked-calls/report?day=2026-11-09&format=pdf'));
+    expect(screen.getByRole('link', { name: 'Preview Blocked-call Excel' }).getAttribute('href')).toBe('/cm-reporting/api/email/blocked-calls/report?day=2026-11-09&format=xlsx');
     await user.type(screen.getByLabelText('To'), 'one@example.invalid,two@example.invalid');
     await user.type(screen.getByLabelText('CC (optional)'), 'copy@example.invalid');
     await user.selectOptions(screen.getByLabelText('From'), 'alternate@example.invalid');
-    await user.click(within(screen.getByRole('group', { name: 'Manual attachments' })).getByLabelText('Excel'));
+    await user.click(within(screen.getByRole('group', { name: 'Manual attachments' })).getByLabelText('Blocked-call Excel'));
     await user.click(screen.getByRole('button', { name: 'Send email manually' }));
     expect(fetch).toHaveBeenLastCalledWith('/cm-reporting/api/email/blocked-calls', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ from: 'alternate@example.invalid', day: '2026-11-09', formats: ['pdf', 'xlsx'], cc: 'copy@example.invalid', to: 'one@example.invalid,two@example.invalid' }) });
@@ -49,7 +49,7 @@ describe('manual and automatic report email controls', () => {
     const { fetch, user } = setup();
     const date = await screen.findByLabelText('Report date');
     expect(screen.getByLabelText('To').getAttribute('placeholder')).toBe('office@example.invalid');
-    const pdf = within(screen.getByRole('group', { name: 'Manual attachments' })).getByLabelText('PDF');
+    const pdf = within(screen.getByRole('group', { name: 'Manual attachments' })).getByLabelText('Blocked-call PDF');
     await user.click(pdf);
     expect(screen.getByRole('button', { name: 'Send email manually' })).toHaveProperty('disabled', true);
     await user.click(pdf);
@@ -65,18 +65,44 @@ describe('manual and automatic report email controls', () => {
     const { fetch, user } = setup();
     await screen.findByLabelText('Report date');
     await user.type(screen.getByLabelText('Automatic CC (optional)'), 'copy@example.invalid');
-    await user.click(within(screen.getByRole('group', { name: 'Automatic attachments' })).getByLabelText('Excel'));
+    await user.click(within(screen.getByRole('group', { name: 'Automatic attachments' })).getByLabelText('Blocked-call Excel'));
     await user.click(screen.getByRole('button', { name: 'Save automatic settings' }));
-    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({ enabled: false, to: 'automatic@example.invalid', cc: 'copy@example.invalid', formats: ['pdf', 'xlsx'] });
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({ enabled: false, to: 'automatic@example.invalid', cc: 'copy@example.invalid', formats: ['pdf', 'xlsx'], periodDays: 1 });
     await user.click(screen.getByRole('switch', { name: 'Automatic daily email' }));
     await waitFor(() => expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true'));
     expect(screen.getByLabelText('Report date')).toHaveProperty('value', '2026-11-10');
     expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
-    expect(screen.getByText(/Every day at 17:00 Edmonton/)).toBeTruthy();
+    expect(screen.getByText(/every day at 17:00 Edmonton/i)).toBeTruthy();
     await user.clear(screen.getByLabelText('Automatic To'));
     await user.type(screen.getByLabelText('Automatic To'), 'unfinished');
     await user.click(screen.getByRole('switch'));
     expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({ enabled: false });
+  });
+
+  it('sends a manual range and saves a separate rolling coverage for automatic reports', async () => {
+    const { fetch, user } = setup();
+    await screen.findByRole('heading', { name: 'Email reporting' });
+    await user.selectOptions(screen.getByLabelText('Report period'), 'range');
+    fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2026-11-06' } });
+    expect(screen.getByRole('button', { name: 'Send email manually' })).toHaveProperty('disabled', true);
+    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-11-05' } });
+    const manual = within(screen.getByRole('group', { name: 'Manual attachments' }));
+    expect(manual.getAllByRole('checkbox')).toHaveLength(3);
+    await user.click(manual.getByLabelText('Blocked-call Excel'));
+    await user.click(manual.getByLabelText('Complaints Excel'));
+    const preview = await screen.findByRole('link', { name: 'Preview Complaints Excel' });
+    expect(preview.getAttribute('href')).toContain('startDate=2026-11-05&endDate=2026-11-06&format=complaints-xlsx');
+    await user.click(screen.getByRole('button', { name: 'Send email manually' }));
+    const sent = fetch.mock.calls.find(([, options]) => options?.method === 'POST');
+    expect(JSON.parse(String(sent?.[1]?.body))).toMatchObject({ startDate: '2026-11-05', endDate: '2026-11-06', formats: ['pdf', 'xlsx', 'complaints-xlsx'] });
+    await user.selectOptions(screen.getByLabelText('Automatic report period'), 'range');
+    const auto = within(screen.getByRole('group', { name: 'Automatic attachments' }));
+    await user.click(auto.getByLabelText('Blocked-call PDF'));
+    await user.click(auto.getByLabelText('Complaints Excel'));
+    expect(screen.getByLabelText('Number of days')).toHaveProperty('value', '7');
+    await user.click(screen.getByRole('button', { name: 'Save automatic settings' }));
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toMatchObject({ formats: ['complaints-xlsx'], periodDays: 7 });
+    expect(screen.getByLabelText('Start date')).toHaveProperty('value', '2026-11-05');
   });
 
   it('retains edits when the server rejects recipients', async () => {

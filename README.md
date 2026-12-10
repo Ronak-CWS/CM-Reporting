@@ -33,7 +33,7 @@ Complaint customer names and contact information are optional; customer addresse
 
 ## Email notifications
 
-Under **Exports → Blocked-call emails**, choose a report date, PDF and/or Excel attachments with photos, a sender, and To/CC recipients, then **Send email manually**. All recipients share one message. Blank manual To uses the configured environment default. Automatic delivery initially remains off; its On/Off pill and separate To/CC/format settings persist in SQLite. The automatic schedule stays at 5:00 PM Edmonton time using that day's records, through `Smtp1.shivtek.ca:25` from `notifications@collectivewaste.ca`. [Email setup](docs/email-notifications.md) covers CWS WEB01, settings and retries. Complaint notifications retain their existing submission behavior.
+Under **Exports → Email reporting**, choose a single date or an inclusive date range. Select any combination of **Blocked-call PDF**, **Blocked-call Excel** and **Complaints Excel**. All selected files go in one email to the specified To and CC recipients. Automatic emails run daily at the configured Edmonton time (5:00 PM by default) and cover either the send date or the most recent number of days you choose, including that date. Automatic recipients, attachments and reporting period are saved separately. [Email setup and delivery](docs/email-notifications.md).
 
 Notifications are committed with each report in a durable SQLite outbox, so SMTP outages do not lose submissions. The managed production start script runs the delivery worker and retries failures. Status edits do not send another submission email. Daily scheduled CSV delivery remains separate and is not enabled.
 

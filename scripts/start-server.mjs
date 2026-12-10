@@ -21,8 +21,8 @@ try {
     process.exitCode = code;
     for (const child of children) child.kill(signal);
   }
-  function launch(args, name) {
-    const child = spawn(process.execPath, args, { stdio: 'inherit', windowsHide: true });
+  function launch(args, name, env = process.env) {
+    const child = spawn(process.execPath, args, { stdio: 'inherit', windowsHide: true, env });
     children.add(child);
     child.on('error', () => { console.error(`${name} could not start.`); stop(1); });
     child.on('exit', (code) => {
@@ -31,7 +31,7 @@ try {
     });
   }
   launch([fileURLToPath(new URL('../node_modules/next/dist/bin/next', import.meta.url)),
-    'start', '--hostname', '127.0.0.1', '--port', String(port)], 'Reporting server');
+    'start', '--hostname', '127.0.0.1', '--port', String(port)], 'Reporting server', { ...process.env, CM_MANAGED_NIGHTLY: '1' });
   // Keep the worker available for the saved on/off toggle; it sends nothing while disabled.
   launch(['scripts/email-worker.mjs'], 'Email worker');
   process.on('SIGINT', () => stop(0, 'SIGINT'));

@@ -43,7 +43,16 @@ For photo-based reasons, run Ollama on the reporting host and install the config
 
 To activate the nightly Geotab import, set `CM_BLOCKED_CALL_NIGHTLY_ENABLED=true` and restart the reporting service. It runs at **01:00 America/Edmonton** by default. Set `CM_BLOCKED_CALL_NIGHTLY_TIME` to change the time. A restart after the scheduled time catches up. The service log reports imported calls, missing evidence, dispatch reviews, resolutions and deletions. Pending event IDs and missing views are recorded in SQLite in `geotab_blocked_events`.
 
-Automatic deletion is off by default. With `CM_BLOCKED_CALL_AUTO_DELETE_ENABLED=false`, the app keeps manual and imported blocked calls, their photos, and any pending photo cleanup. Weekly closure still marks earlier weeks’ open tickets as resolved. To resume the 10-day deletion, set `CM_BLOCKED_CALL_AUTO_DELETE_ENABLED=true` in the reporting service’s environment and restart it. Its next nightly run deletes calls whose service date is more than 10 days old and removes their photos.
+## Blocked-call and complaint retention
+
+| Register | Enable automatic deletion | Calendar days to keep |
+| --- | --- | --- |
+| Manual and imported blocked calls | `CM_BLOCKED_CALL_AUTO_DELETE_ENABLED=false` | `CM_BLOCKED_CALL_RETENTION_DAYS=7` |
+| Complaints | `CM_COMPLAINT_AUTO_DELETE_ENABLED=false` | `CM_COMPLAINT_RETENTION_DAYS=30` |
+
+Set a register's switch to `true` and restart the reporting service to enable its nightly cleanup. Both switches default to `false`. The cutoff uses the date of the incident in Edmonton and includes today. For example, on December 10 the seven-day window keeps December 4–10 and the 30-day window keeps November 11–December 10. Use a positive whole number for each window. An invalid value pauses deletion for that register.
+
+Cleanup runs at `CM_BLOCKED_CALL_NIGHTLY_TIME` even with the Geotab import disabled. It removes expired entries, their original photos and their data in stored email reports. Entries in an active email delivery wait for a retry. Switching deletion off also pauses pending photo removals for that register. Weekly blocked-call closure runs independently.
 
 ## Email notifications
 

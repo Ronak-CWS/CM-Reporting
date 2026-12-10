@@ -23,7 +23,7 @@ function reportId(database: string, exceptionId: string) {
 }
 
 function makeReport(trigger: Trigger, vehicle: string, driver: string, location: Location,
-  assessment: PhotoAssessment | null, now: Date): CreateReportRecordInput {
+  assessment: PhotoAssessment | null, now: Date, weekStart: string): CreateReportRecordInput {
   const scope = assessment?.scope || 'pickup';
   const address = location?.address;
   const street = address?.streetName || address?.street || '';
@@ -42,7 +42,7 @@ function makeReport(trigger: Trigger, vehicle: string, driver: string, location:
   const blockage = { scope, reasonCode: assessment?.reasonCode || '', reasonLabel: assessment?.reasonLabel || 'Dispatch review needed',
     notes, streetFrom: '', streetTo: '', vehiclePlates: '' };
   const occurredAt = edmontonTimestamp(new Date(trigger.occurredAt));
-  const resolved = occurredAt.slice(0,10) < blockedCallCutoffs(now).openFrom;
+  const resolved = occurredAt.slice(0,10) < weekStart;
   return {
     recordType: 'daily', occurredAt, registeredCommunity: approved?.registeredCommunity || community, siteAddress,
     category: 'Blocked call', categoryOtherReason: '', serviceType: BLOCKED_CALL_SERVICE, routeNumber: '',
@@ -60,7 +60,7 @@ export async function syncGeotabBlockedCalls(now: Date, client = geotabClient(),
   await ensureSchema();
   const { sqlite: db } = getLocalStorage();
   initializeNightlyStore(db);
-  const { retainFrom } = blockedCallCutoffs(now);
+  const { retainFrom, openFrom } = blockedCallCutoffs(now);
   // Starting at UTC midnight also covers Edmonton midnight across both DST offsets.
   // Enforce the exact local-day boundary before registering any trigger.
   const from = new Date(retainFrom + 'T00:00:00Z');
@@ -111,7 +111,7 @@ export async function syncGeotabBlockedCalls(now: Date, client = geotabClient(),
       step = 'reviewing photos';
       const assessment = await review(photos);
       step = 'saving the report';
-      await createReportRecord(makeReport(trigger, vehicle, driver, location, assessment, now), photos, id);
+      await createReportRecord(makeReport(trigger, vehicle, driver, location, assessment, now, openFrom), photos, id);
       mark.run('imported', id);
       counts.created++;
       if (!assessment) counts.dispatchReview++;

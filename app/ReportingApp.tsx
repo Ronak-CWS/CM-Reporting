@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { appPath } from '../lib/app-path.js';
+import { appPath, basePath } from '../lib/app-path.js';
 import { reportingFetch } from '../lib/reporting-fetch';
 import type { SignedInUser } from '../lib/auth-store';
 import BlockedCallWizard from './components/BlockedCallWizard';
@@ -50,6 +50,15 @@ const NAV_ITEMS: Array<{ id: View; label: string }> = [
   { id: 'carts', label: 'Cart Delivery' },
   { id: 'exports', label: 'Exports' },
 ];
+
+function viewFromParam(value: unknown): View {
+  return NAV_ITEMS.find(item => item.id === value)?.id ?? 'dashboard';
+}
+
+function viewUrl(view: View) {
+  const home = basePath() || '/';
+  return view === 'dashboard' ? home : `${home}?view=${view}`;
+}
 
 function edmontonParts(date = new Date()) {
   return Object.fromEntries(
@@ -846,8 +855,17 @@ function RecordDetails({
   );
 }
 
-export default function ReportingApp({ user = null, reporterName = user?.name || 'Local development', notificationsEnabled = false }: { user?: SignedInUser | null; reporterName?: string; notificationsEnabled?: boolean }) {
-  const [view, setView] = useState<View>('dashboard');
+type ReportingAppProps = {
+  user?: SignedInUser | null;
+  reporterName?: string;
+  notificationsEnabled?: boolean;
+  initialView?: string | string[];
+};
+
+export default function ReportingApp({
+  user = null, reporterName = user?.name || 'Local development', notificationsEnabled = false, initialView,
+}: ReportingAppProps) {
+  const [view, setView] = useState<View>(() => viewFromParam(initialView));
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [records, setRecords] = useState<ReportRecord[]>([]);
   const [overview, setOverview] = useState<ReportingOverview>(EMPTY_OVERVIEW);
@@ -858,6 +876,18 @@ export default function ReportingApp({ user = null, reporterName = user?.name ||
   const [selectedRecord, setSelectedRecord] = useState<ReportRecord | null>(null);
   const [selectedField, setSelectedField] = useState<RecordFieldName>();
   const [toast, setToast] = useState('');
+
+  useEffect(() => {
+    const restoreView = () => setView(viewFromParam(new URLSearchParams(window.location.search).get('view')));
+    window.addEventListener('popstate', restoreView);
+    return () => window.removeEventListener('popstate', restoreView);
+  }, []);
+
+  function navigateToView(next: View) {
+    const href = viewUrl(next);
+    if (href !== window.location.pathname + window.location.search) window.history.pushState(null, '', href);
+    setView(next);
+  }
 
   const loadRecords = useCallback(async () => {
     setLoading(true);
@@ -901,7 +931,7 @@ export default function ReportingApp({ user = null, reporterName = user?.name ||
   function handleCreated(record: ReportRecord) {
     refreshRecords();
     if (record.recordType === 'complaint') setFormMode(null);
-    setView(record.recordType === 'complaint' ? 'complaints' : 'daily');
+    navigateToView(record.recordType === 'complaint' ? 'complaints' : 'daily');
     if (record.recordType === 'complaint') setToast(`${record.referenceNumber} saved successfully.`);
   }
 
@@ -921,7 +951,7 @@ export default function ReportingApp({ user = null, reporterName = user?.name ||
     <main className={`app-shell${sidebarCollapsed ? ' app-shell--collapsed' : ''}`}>
       <aside className="sidebar">
         <div className="sidebar-heading">
-          <button className="brand-mark" type="button" onClick={() => setView('dashboard')} aria-label="CM Reporting dashboard">
+          <button className="brand-mark" type="button" onClick={() => navigateToView('dashboard')} aria-label="CM Reporting dashboard">
             <span className="brand-product">CM Reporting</span>
           </button>
           <button className="sidebar-toggle" type="button" aria-controls="primary-navigation" aria-expanded={!sidebarCollapsed}
@@ -942,18 +972,22 @@ export default function ReportingApp({ user = null, reporterName = user?.name ||
 
         <nav id="primary-navigation" className="primary-nav" aria-label="Primary navigation">
           {NAV_ITEMS.map((item) => (
-            <button
+            <a
               className={`nav-item${view === item.id ? ' nav-item--active' : ''}`}
-              type="button"
+              href={viewUrl(item.id)}
               key={item.id}
-              onClick={() => setView(item.id)}
+              onClick={event => {
+                if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                navigateToView(item.id);
+              }}
               aria-label={item.label}
               aria-current={view === item.id ? 'page' : undefined}
               title={sidebarCollapsed ? item.label : undefined}
             >
               <span className="nav-item__icon"><AppIcon name={item.id} /></span>
               <span className="nav-item__label">{item.label}</span>
-            </button>
+            </a>
           ))}
         </nav>
 
@@ -999,7 +1033,7 @@ export default function ReportingApp({ user = null, reporterName = user?.name ||
               loading={loading}
               onCreate={setFormMode}
               onOpenRecord={openRecord}
-              onChangeView={setView}
+              onChangeView={navigateToView}
             />
           ) : null}
           {view === 'daily' ? (

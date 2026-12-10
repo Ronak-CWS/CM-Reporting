@@ -6,15 +6,33 @@ import ReportingApp from '../app/ReportingApp';
 
 vi.mock('next/image', () => ({ default: () => null }));
 beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json({ records: [] })));
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: string) => {
+    const params = new URL(input, 'http://localhost').searchParams;
+    return Response.json(params.get('groupBy') === 'week' ? { weeks: [], total: 0 } : { records: [] });
+  }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); vi.unstubAllGlobals(); });
+
+it('opens a bookmarked sidebar section and restores it on Back', async () => {
+  window.history.replaceState(null, '', '/?view=exports');
+  render(<ReportingApp initialView="exports" />);
+  const nav = within(screen.getByRole('navigation', { name: 'Primary navigation' }));
+  const exports = nav.getByRole('link', { name: 'Exports' });
+  const blocked = nav.getByRole('link', { name: 'Blocked Calls' });
+  expect(exports.getAttribute('aria-current')).toBe('page');
+  expect(blocked.getAttribute('href')).toMatch(/\?view=daily$/);
+  await userEvent.setup().click(blocked);
+  expect(blocked.getAttribute('aria-current')).toBe('page');
+  expect(window.location.search).toBe('?view=daily');
+  window.history.back();
+  await waitFor(() => expect(exports.getAttribute('aria-current')).toBe('page'));
+});
 
 describe('export date controls', () => {
   it.each(['Operational activity export', 'Complaint record export'])('blocks invalid ranges and re-enables a corrected %s', async (title) => {
     render(<ReportingApp />);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Exports' }));
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Exports' }));
     const card = within(screen.getByRole('heading', { name: title }).closest('article')!);
     fireEvent.change(card.getByLabelText('Date'), { target: { value: 'range' } });
     const from = card.getByLabelText('From');

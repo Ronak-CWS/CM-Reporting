@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import BlockedCallPage from '../app/blocked-call/page';
+import CartDeliveryPage from '../app/cart-delivery/page';
 import { createLocationCatalogue, type LocationKind } from '../lib/location-catalogue';
 import locations from './fixtures/service-locations.json';
 
@@ -12,11 +13,21 @@ vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: state.replace }), redirect: (path: string) => { throw new Error(`Redirect: ${path}`); } }));
 vi.mock('next/image', () => ({ default: () => null }));
 vi.mock('../lib/request-access', () => ({ driverAccessFailure: () => state.denied ? { status: 401 } : null }));
+const scanner = vi.hoisted(() => ({ loadText: vi.fn(), barcode: vi.fn(), print: vi.fn(), stop: vi.fn(), terminate: vi.fn(async () => {}) }));
+vi.mock('../lib/cart-label-barcode', () => ({ createCartBarcodeReader: () => scanner.barcode }));
+vi.mock('../lib/cart-rpc-ocr', () => ({
+  CART_PRINT_PASSES: 4, captureCartImage: () => ({}), createCartTextReader: scanner.loadText, readCartPrint: scanner.print,
+}));
 const require = createRequire(import.meta.url);
 const routingHelper = require.resolve('next/dist/client/add-base-path');
 const catalogue = createLocationCatalogue(locations);
 
 beforeEach(() => {
+  scanner.loadText.mockReset().mockResolvedValue({ terminate: scanner.terminate });
+  scanner.barcode.mockReset();
+  scanner.print.mockReset();
+  scanner.stop.mockClear();
+  scanner.terminate.mockClear();
   state.denied = false;
   state.destination = '';
   vi.stubEnv('NEXT_PUBLIC_BASE_PATH', '/cm-reporting');
@@ -77,8 +88,119 @@ it('signs out from the final step only after confirming discard', async () => {
   expect(state.destination).toBe('/cm-reporting/blocked-call/login?loggedOut=1');
 });
 
+it('opens the standalone cart app with two screens and submits the selected action and photo', async () => {
+  const user = userEvent.setup();
+  const previousFetch = globalThis.fetch;
+  const save = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const data = init!.body as FormData;
+    expect(JSON.parse(String(data.get('report')))).toMatchObject({ action: 'replaced', siteAddress: '123 Test Street', rpcNumber: 'RPC00001234' });
+    expect((data.get('photos') as File).name).toBe('bin.jpg');
+    return Response.json({ receipt: { referenceNumber: 'CM-CART-000012' } }, { status: 201 });
+  });
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).endsWith('/api/driver/cart-deliveries') ? save(input, init) : previousFetch(input, init));
+  render(await CartDeliveryPage());
+  expect(screen.getByRole('link', { name: 'Blocked Call' }).getAttribute('href')).toBe('/cm-reporting/blocked-call');
+  expect(screen.queryByRole('button', { name: 'Take photo' })).toBeNull();
+  expect(screen.getByRole('combobox', { name: 'Action' }).querySelectorAll('option')).toHaveLength(3);
+  await user.type(screen.getByRole('combobox', { name: 'Service address' }), '123 test');
+  await user.click(await screen.findByRole('option', { name: /123 Test Street/ }));
+  await user.type(screen.getByLabelText('RPC#'), 'RPC00001234');
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Action' }), 'replaced');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(screen.getByRole('heading', { name: 'Cart photo' })).toBeTruthy();
+  expect(screen.queryByRole('combobox', { name: 'Service address' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Submit cart entry' }));
+  expect(screen.getByRole('alert').textContent).toContain('Add a photo');
+  await user.upload(screen.getByLabelText('Upload cart photo'), new File(['test-image'], 'bin.jpg', { type: 'image/jpeg' }));
+  await user.click(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.getByLabelText('RPC#')).toHaveProperty('value', 'RPC00001234');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await user.click(screen.getByRole('button', { name: 'Submit cart entry' }));
+  expect(await screen.findByRole('heading', { name: 'Bin replaced' })).toBeTruthy();
+  expect(save).toHaveBeenCalledOnce();
+});
+
+function mockLabelCamera() {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value(this: HTMLDialogElement) { this.setAttribute('open', ''); } });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute('open'); } });
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', Object.create(navigator, { mediaDevices: { value: {
+    getUserMedia: async () => ({ getTracks: () => [{ stop: scanner.stop }] }),
+  } } }));
+  return play;
+}
+
+it('uses print first, ignores a cancelled read and immediately tries the barcode on a text miss', async () => {
+  const user = userEvent.setup();
+  const play = mockLabelCamera();
+  let release!: (value: string) => void;
+  scanner.barcode.mockReturnValue('000019');
+  scanner.print.mockImplementationOnce(() => new Promise<string>(resolve => { release = resolve; }))
+    .mockResolvedValueOnce('RPC000020').mockResolvedValue('');
+  try {
+    render(await CartDeliveryPage());
+    const open = screen.getByRole('button', { name: 'Scan cart label' });
+    const rpc = screen.getByLabelText('RPC#');
+    await user.click(open);
+    await waitFor(() => expect(scanner.print).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole('button', { name: 'Close scanner' }));
+    release('RPC000018');
+    expect(rpc).toHaveProperty('value', '');
+    await user.click(open);
+    await waitFor(() => expect(rpc).toHaveProperty('value', 'RPC000020'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(scanner.barcode).not.toHaveBeenCalled();
+    await user.click(open);
+    await waitFor(() => expect(rpc).toHaveProperty('value', '000019'));
+    expect(scanner.print).toHaveBeenCalledTimes(3);
+    expect(scanner.barcode).toHaveBeenCalledOnce();
+    expect(scanner.stop).toHaveBeenCalledTimes(3);
+    // Cancelled work was discarded. The other two scans shared one ready worker.
+    expect(scanner.loadText).toHaveBeenCalledTimes(2);
+  } finally { play.mockRestore(); }
+});
+
+it('starts loading OCR during address entry and waits for the first text read on a cold start', async () => {
+  const user = userEvent.setup();
+  const play = mockLabelCamera();
+  let ready!: (worker: { terminate: typeof scanner.terminate }) => void;
+  scanner.loadText.mockImplementationOnce(() => new Promise(resolve => { ready = resolve; }));
+  scanner.barcode.mockReturnValue('000017');
+  scanner.print.mockResolvedValue('RPC000018');
+  try {
+    render(await CartDeliveryPage());
+    await user.type(screen.getByRole('combobox', { name: 'Service address' }), '123');
+    await waitFor(() => expect(scanner.loadText).toHaveBeenCalledOnce());
+    const open = screen.getByRole('button', { name: 'Scan cart label' });
+    await user.click(open);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/loading the text reader/i));
+    expect(scanner.barcode).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('RPC#')).toHaveProperty('value', '');
+    ready({ terminate: scanner.terminate });
+    await waitFor(() => expect(screen.getByLabelText('RPC#')).toHaveProperty('value', 'RPC000018'));
+    expect(scanner.barcode).not.toHaveBeenCalled();
+    expect(scanner.loadText).toHaveBeenCalledOnce();
+  } finally { play.mockRestore(); }
+});
+
+it('falls back to the barcode when the text reader fails to load', async () => {
+  const user = userEvent.setup();
+  const play = mockLabelCamera();
+  scanner.loadText.mockRejectedValueOnce(new Error('Text reader offline'));
+  scanner.barcode.mockReturnValue('000017');
+  try {
+    render(await CartDeliveryPage());
+    await user.click(screen.getByRole('button', { name: 'Scan cart label' }));
+    await waitFor(() => expect(screen.getByLabelText('RPC#')).toHaveProperty('value', '000017'));
+    expect(scanner.print).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  } finally { play.mockRestore(); }
+});
+
 it('requires the driver password login', async () => {
   state.denied = true;
+  await expect(CartDeliveryPage()).rejects.toThrow('Redirect: https://cm.test/cm-reporting/blocked-call/login?returnTo=%2Fcart-delivery');
   await expect(BlockedCallPage()).rejects.toThrow('Redirect: https://cm.test/cm-reporting/blocked-call/login');
 });
 

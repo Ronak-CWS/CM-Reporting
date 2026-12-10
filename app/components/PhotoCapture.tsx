@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import AppIcon from './AppIcon';
 
 function usesNativeCamera() {
@@ -10,7 +10,14 @@ function usesNativeCamera() {
 
 export interface PhotoCaptureHandle { openCamera: () => void }
 
-export default function PhotoCapture({ onCapture, disabled, ref }: { onCapture: (files: File[]) => void; disabled: boolean; ref?: Ref<PhotoCaptureHandle> }) {
+export default function PhotoCapture({ onCapture, disabled, subject = 'blockage', ref }: {
+  onCapture: (files: File[]) => void;
+  disabled: boolean;
+  subject?: 'blockage' | 'cart';
+  ref?: Ref<PhotoCaptureHandle>;
+}) {
+  const titleId = useId();
+  const title = `Take a ${subject} photo`;
   const nativeInput = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -32,7 +39,10 @@ export default function PhotoCapture({ onCapture, disabled, ref }: { onCapture: 
         if (!navigator.mediaDevices?.getUserMedia) {
           throw new Error('Camera access needs a supported browser and a secure connection (HTTPS). You can also close this window and upload a photo.');
         }
-        const media = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        const media = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, ...(subject === 'cart' ? { width: { ideal: 1920 }, height: { ideal: 1080 } } : {}) },
+          audio: false,
+        });
         if (cancelled) { media.getTracks().forEach((track) => track.stop()); return; }
         stream = media;
         if (videoRef.current) {
@@ -56,7 +66,7 @@ export default function PhotoCapture({ onCapture, disabled, ref }: { onCapture: 
       stream?.getTracks().forEach((track) => track.stop());
       dialog?.close();
     };
-  }, [open]);
+  }, [open, subject]);
 
   function takePhoto() {
     const video = videoRef.current;
@@ -73,28 +83,28 @@ export default function PhotoCapture({ onCapture, disabled, ref }: { onCapture: 
       if (sessionRef.current !== captureSession) return;
       setCapturing(false);
       if (!blob) { setError('The photo could not be captured. Please try again.'); return; }
-      onCapture([new File([blob], `blockage-${Date.now()}.jpg`, { type: 'image/jpeg' })]);
+      onCapture([new File([blob], `${subject}-${Date.now()}.jpg`, { type: 'image/jpeg' })]);
       setOpen(false);
     }, 'image/jpeg', 0.9);
   }
 
   const openCamera = useCallback(() => {
     if (disabled) return;
-    if (usesNativeCamera()) { nativeInput.current?.click(); return; }
+    if (subject === 'blockage' && usesNativeCamera()) { nativeInput.current?.click(); return; }
     setError(''); setReady(false); setCapturing(false); setOpen(true);
-  }, [disabled]);
+  }, [disabled, subject]);
   useImperativeHandle(ref, () => ({ openCamera }), [openCamera]);
 
   return <>
-    <input ref={nativeInput} className="sr-only" type="file" accept="image/*" capture="environment" tabIndex={-1} aria-label="Take a blockage photo" disabled={disabled} onChange={(event) => {
+    <input ref={nativeInput} className="sr-only" type="file" accept="image/*" capture="environment" tabIndex={-1} aria-label={title} disabled={disabled} onChange={(event) => {
       const files = Array.from(event.target.files || []);
       event.target.value = '';
       if (files.length) onCapture(files);
     }} />
     <button className="button button--primary" type="button" disabled={disabled} onClick={openCamera}><AppIcon name="camera" />Take photo</button>
-    <dialog ref={dialogRef} className="driver-camera" aria-labelledby="camera-title" onCancel={() => setOpen(false)}>
-      <div className="driver-camera-heading"><h2 id="camera-title">Take a blockage photo</h2><button className="driver-exit" type="button" onClick={() => setOpen(false)}>Close camera</button></div>
-      {error ? <p className="driver-error" role="alert">{error}</p> : <p role="status">{ready ? 'Frame the blockage, then capture your photo.' : 'Waiting for camera access…'}</p>}
+    <dialog ref={dialogRef} className="driver-camera" aria-labelledby={titleId} onCancel={() => setOpen(false)}>
+      <div className="driver-camera-heading"><h2 id={titleId}>{title}</h2><button className="driver-exit" type="button" onClick={() => setOpen(false)}>Close camera</button></div>
+      {error ? <p className="driver-error" role="alert">{error}</p> : <p role="status">{ready ? `Frame the ${subject}, then capture your photo.` : 'Waiting for camera access…'}</p>}
       <video ref={videoRef} autoPlay playsInline muted aria-label="Camera preview" onLoadedData={() => setReady(true)} />
       <button className="button button--primary button--wide" type="button" onClick={takePhoto} disabled={!ready || capturing || Boolean(error)}>{capturing ? 'Capturing…' : 'Capture photo'}</button>
     </dialog>

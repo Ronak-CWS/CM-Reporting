@@ -1,4 +1,4 @@
-import { InputError } from './input-error';
+import { InputError } from './input-error.ts';
 
 export const MAX_PHOTOS = 6;
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;

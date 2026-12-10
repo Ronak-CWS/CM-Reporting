@@ -10,9 +10,12 @@ function snapshotRecords(database) {
   const integrity = database.prepare('PRAGMA integrity_check').all();
   if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok') throw new Error('SQLite integrity check failed.');
   if (database.prepare('PRAGMA foreign_key_check').all().length) throw new Error('SQLite foreign key check failed.');
+  const hasCarts = database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'cart_deliveries'").get();
+  const cartCount = hasCarts ? database.prepare('SELECT COUNT(*) AS count FROM cart_deliveries').get().count : 0;
+  const cartPhotos = hasCarts ? 'UNION ALL SELECT photo_storage_key AS storage_key, photo_size AS size FROM cart_deliveries' : '';
   return {
-    reports: database.prepare('SELECT COUNT(*) AS count FROM report_records').get().count,
-    photos: database.prepare('SELECT storage_key, size FROM report_photos ORDER BY storage_key').all(),
+    reports: database.prepare('SELECT COUNT(*) AS count FROM report_records').get().count + cartCount,
+    photos: database.prepare(`SELECT storage_key, size FROM report_photos ${cartPhotos} ORDER BY storage_key`).all(),
   };
 }
 

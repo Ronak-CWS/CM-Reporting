@@ -76,8 +76,29 @@ async function initializeSchema(database: StorageDatabase) {
       record_id TEXT PRIMARY KEY NOT NULL REFERENCES report_records(id),
       category_other_reason TEXT NOT NULL DEFAULT ''
     )`),
+    database.prepare(`CREATE TABLE IF NOT EXISTS cart_deliveries (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+      id TEXT NOT NULL UNIQUE,
+      action TEXT NOT NULL CHECK (action IN ('delivered', 'picked_up')),
+      bin_action TEXT CHECK (bin_action IN ('recovered', 'replaced')),
+      registered_community TEXT NOT NULL,
+      site_address TEXT NOT NULL,
+      rpc_number TEXT NOT NULL,
+      recorded_at TEXT NOT NULL,
+      recorded_by TEXT NOT NULL,
+      photo_storage_key TEXT NOT NULL,
+      photo_name TEXT NOT NULL,
+      photo_type TEXT NOT NULL,
+      photo_size INTEGER NOT NULL,
+      request_hash TEXT NOT NULL
+    )`),
     database.prepare(EMAIL_OUTBOX_SQL),
   ]);
+  const binActionColumn = database.prepare("SELECT 1 FROM pragma_table_info('cart_deliveries') WHERE name = 'bin_action'");
+  if (!await binActionColumn.first()) {
+    try { await database.prepare("ALTER TABLE cart_deliveries ADD COLUMN bin_action TEXT CHECK (bin_action IN ('recovered', 'replaced'))").run(); }
+    catch (error) { if (!await binActionColumn.first()) throw error; } // Another process may have upgraded it first.
+  }
   await database.prepare('PRAGMA optimize').run();
 }
 

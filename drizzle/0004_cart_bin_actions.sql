@@ -1,0 +1,1 @@
+ALTER TABLE `cart_deliveries` ADD `bin_action` text;

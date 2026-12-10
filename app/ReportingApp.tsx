@@ -9,6 +9,7 @@ import LocationAutocomplete from './components/LocationAutocomplete';
 import ReportPhotoPreview from './components/ReportPhotoPreview';
 import RecordEditor from './components/RecordEditor';
 import { BLOCKED_CALL_FIELDS, type RecordChanges, type RecordFieldName } from '../lib/blocked-call-fields';
+import CartDeliveryView from './components/CartDeliveryView';
 import ReportEmailActions from './components/ReportEmailActions';
 import AppIcon, { type AppIconName } from './components/AppIcon';
 import DateFilter from './components/DateFilter';
@@ -37,7 +38,7 @@ import type {
   RecordType,
 } from '../lib/report-types';
 
-type View = 'dashboard' | 'daily' | 'complaints' | 'exports';
+type View = 'dashboard' | 'daily' | 'complaints' | 'carts' | 'exports';
 type FormMode = RecordType | null;
 
 type OpenRecord = (record: ReportRecord, field?: RecordFieldName) => void;
@@ -46,6 +47,7 @@ const NAV_ITEMS: Array<{ id: View; label: string }> = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'complaints', label: 'Complaints' },
   { id: 'daily', label: 'Blocked Calls' },
+  { id: 'carts', label: 'Cart Delivery' },
   { id: 'exports', label: 'Exports' },
 ];
 
@@ -1018,6 +1020,7 @@ export default function ReportingApp({ user = null, reporterName = user?.name ||
               onOpenRecord={openRecord}
             />
           ) : null}
+          {view === 'carts' ? <CartDeliveryView /> : null}
           {view === 'exports' ? <ExportsView /> : null}
         </div>
       </section>

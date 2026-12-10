@@ -1,6 +1,6 @@
-# Driver access to blocked-call reporting
+# Driver access to blocked calls and cart delivery
 
-Drivers use `https://automation.collectivewaste.ca/cm-reporting/blocked-call`. The page redirects to `/cm-reporting/blocked-call/login`, where one shared password opens the form. Microsoft accounts and driver names are not required for this flow. Submissions are labeled **Driver** by the server. The form removes names remembered by an earlier version and does not collect or save a personal name.
+Drivers use the [Blocked Call app](https://automation.collectivewaste.ca/cm-reporting/blocked-call) or the [Cart Delivery app](https://automation.collectivewaste.ca/cm-reporting/cart-delivery). Both links use the same driver sign-in and reopen the requested app. Drivers can switch apps using the links at the top. Microsoft accounts and driver names are not required for this flow. Submissions are labeled **Driver** by the server. The form removes names remembered by an earlier version and does not collect or save a personal name.
 
 The eye button beside the password shows or hides the entered text. There is no minimum driver-password length; a blank configured password disables driver access.
 
@@ -12,6 +12,8 @@ Pickup and street reports offer **Bin spacing**, **Obstruction**, **Bin not out*
 
 For **OOPs**, drivers may enter tag details or leave them blank. Any entered details appear in the review and are saved with the tag reason in reports. Existing reports retain their saved reasons.
 
+On the first **Cart Delivery** screen, select the service address, enter or scan the RPC#, and choose **Bin recovered** or **Bin replaced**. Choose **Scan cart label** and center the printed RPC# in the frame. The scanner fills the RPC# and closes as soon as it reads the print confidently. If it cannot read the print, it tries the barcode on the same frame. The text reader starts loading while the driver enters the service address. Drivers can correct the number in the field. Select **Next** to take or upload a photo and submit. **Back** keeps the details and photo available for corrections.
+
 ## Test locally
 
 Create or update the ignored `C:\Projects\CM-reporting\app\.env.local` with these local settings:
@@ -20,14 +22,14 @@ Create or update the ignored `C:\Projects\CM-reporting\app\.env.local` with thes
 CM_AUTH_MODE=microsoft
 NEXT_PUBLIC_BASE_PATH=/cm-reporting
 CM_PUBLIC_ORIGIN=http://localhost:3000
-CM_DRIVER_LOGIN_PASSWORD=local-driver-test-only
+CM_DRIVER_LOGIN_PASSWORD=<choose-a-private-local-password>
 CM_GUEST_LOGIN_ENABLED=false
 REPORT_EMAIL_ENABLED=false
 CM_DATA_DIR=C:/Projects/CM-reporting/app/.local-data/driver-test
 CM_LOCATION_CATALOGUE_PATH=C:/Projects/CM-reporting/app/data/service-locations.json
 ```
 
-`local-driver-test-only` is a local test password. Choose a separate private password for the server. Existing environment variables in the PowerShell session take precedence over this file.
+Choose a private password for local testing and a different password for the server. Existing environment variables in the PowerShell session take precedence over this file.
 
 Start in PowerShell:
 
@@ -63,9 +65,9 @@ Run those commands in an elevated PowerShell window on the application server.
 
 ## Access and session behavior
 
-- The shared password has no scheduled expiry. Each browser receives a separate, private 12-hour session; activity does not extend it. Sessions survive a service restart with the same configuration.
-- Driver access permits the blocked-call form, location searches and blocked-call submissions with photos. It does not grant dashboard, report-list, complaint, update, stored-photo download or export access. The driver receives only a submission receipt, including when retrying a submission.
-- Submitted reports, photos and notification emails use the existing storage and email settings. Office staff see them in the normal reporting dashboard.
+- The shared password has no scheduled expiry. Each browser keeps its own driver session in a persistent HttpOnly cookie scoped to CM Reporting. It survives closing the browser and service restarts, and expires at the next midnight in Edmonton. Signing out ends the session for both driver apps.
+- Driver access permits location searches, cart scanning and submission of blocked calls and cart entries with photos. It does not grant dashboard, report-list, complaint, update, stored-photo download or export access. The driver receives only a submission receipt, including when retrying a submission.
+- Blocked calls use the existing storage and email settings. Cart entries and their photos appear in the office Cart Delivery register.
 - Office users can still create blocked calls from inside the dashboard using their Microsoft identity. The standalone `/blocked-call` page uses the driver password even if that browser also has an office session. The cookies are separate, and driver sign-out preserves an office session.
 - An expired driver session offers password sign-in in a new tab so the unfinished report and photos remain in the original tab. After signing in, choose **Check sign-in** and retry submission.
 - Ten unsuccessful attempts temporarily block password attempts for five minutes across users. The limit survives restarts and cannot be reset using forwarding headers. Successful sign-ins clear the failed-attempt counter so normal shift logins do not consume the allowance.

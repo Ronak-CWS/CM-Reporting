@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { accessFailure, driverAccessFailure } from './lib/request-access';
 import { appPath, basePath } from './lib/app-path.js';
 import { publicOrigin } from './lib/auth-config';
-import { withReturnTo } from './lib/auth-navigation';
+import { driverReturnPath, withReturnTo } from './lib/auth-navigation';
 
 const publicPaths = new Set([
   '/login', '/api/auth/microsoft/start', '/api/auth/microsoft/callback', '/api/auth/guest', '/api/auth/logout',
@@ -16,14 +16,15 @@ export function proxy(request: NextRequest) {
   const pathname = (prefix && incoming.startsWith(`${prefix}/`) ? incoming.slice(prefix.length) : incoming).replace(/\/$/, '') || '/';
   let publicPath = pathname;
   try { publicPath = decodeURIComponent(pathname); } catch { /* Malformed escapes are not a public path. */ }
-  const driverPath = ['/blocked-call', '/api/blocked-call', '/api/auth/driver/session'].includes(publicPath);
-  const failure = publicPaths.has(publicPath) ? null : driverPath ? driverAccessFailure(request) : accessFailure(request, publicPath === '/api/locations');
+  const driverEntry = publicPath === '/blocked-call' || publicPath === '/cart-delivery';
+  const driverPath = driverEntry || ['/api/blocked-call', '/api/driver/cart-deliveries', '/api/auth/driver/session'].includes(publicPath);
+  const failure = publicPaths.has(publicPath) ? null : driverPath ? driverAccessFailure(request) : accessFailure(request, publicPath === '/api/locations' || publicPath.startsWith('/api/cart-ocr/'));
   if (failure) {
     if ([401, 503].includes(failure.status) && !pathname.startsWith('/api/') && ['GET', 'HEAD'].includes(request.method)) {
       try {
         // Next's proxy adapter requires an absolute URL. Use the configured
         // public origin because IIS can forward a loopback or untrusted Host.
-        const loginPath = publicPath === '/blocked-call' ? appPath('/blocked-call/login') : withReturnTo('/login', pathname);
+        const loginPath = driverEntry ? appPath(driverReturnPath('/blocked-call/login', publicPath)) : withReturnTo('/login', pathname);
         const response = NextResponse.redirect(new URL(loginPath, publicOrigin()), 303);
         response.headers.set('Cache-Control', 'private, no-store');
         return response;

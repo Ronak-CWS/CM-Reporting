@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { driverLoginConfig, DRIVER_SESSION_COOKIE, DRIVER_SESSION_SECONDS, microsoftConfig, SESSION_COOKIE, validateAuthenticationConfig } from '../lib/auth-config';
+import { driverLoginConfig, DRIVER_SESSION_COOKIE, driverSessionLifetime, microsoftConfig, SESSION_COOKIE, validateAuthenticationConfig } from '../lib/auth-config';
 import { closeAuthStore, createSession, readSession } from '../lib/auth-store';
 import { signedInDriver, signedInUser } from '../lib/request-access';
 import { createLocalStorage } from '../lib/local-storage';
@@ -30,6 +30,10 @@ import { POST as submitDriverReport } from '../app/api/blocked-call/route';
 import { GET as getReports, POST as submitOfficeReport, PATCH as updateReport } from '../app/api/records/route';
 import { GET as getPhoto } from '../app/api/records/[id]/photos/[photoId]/route';
 import { GET as getExport } from '../app/api/export/route';
+import { GET as listCarts } from '../app/api/cart-deliveries/route';
+import { POST as driverCart } from '../app/api/driver/cart-deliveries/route';
+import { GET as cartPhoto } from '../app/api/cart-deliveries/[id]/photo/route';
+import { GET as ocrAsset } from '../app/api/cart-ocr/[asset]/route';
 import { GET as getLocations } from '../app/api/locations/route';
 
 const origin = 'https://cm.test';
@@ -125,7 +129,9 @@ describe('driver password sessions', () => {
     expect(officeSession(request('/api/auth/session', {}, cookie)).status).toBe(401);
   });
 
-  it('uses a separate private 12-hour cookie that survives restarts and rotates on login', async () => {
+  it('uses a persistent private driver cookie that survives restarts and rotates on login', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-01T19:00:00Z'));
     const result = await login();
     for (const attribute of ['Path=/cm-reporting', 'HttpOnly', 'Secure', 'SameSite=lax', 'Max-Age=43200']) {
       expect(result.response.headers.get('set-cookie')).toContain(attribute);
@@ -140,6 +146,33 @@ describe('driver password sessions', () => {
     expect(rotated.token).not.toBe(result.token);
     expect(driverSession(request('/api/auth/driver/session', {}, result.cookie)).status).toBe(401);
     expect(signedInUser(request('/', {}, `${SESSION_COOKIE}=${rotated.token}`))).toBeNull();
+  });
+
+  it('returns to the selected cart link and enforces the Edmonton midnight cutoff on both apps', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T06:59:58Z'));
+    const cart = '/cart-delivery';
+    const redirected = proxy(new NextRequest(base + cart));
+    expect(redirected.headers.get('location')).toBe(base + '/blocked-call/login?returnTo=%2Fcart-delivery');
+    const signIn = (destination: string, pass: string) => driverLogin(request('/api/auth/driver?returnTo=' + encodeURIComponent(destination),
+      { method: 'POST', headers: { origin }, body: new URLSearchParams({ password: pass }) }));
+    const bad = await signIn(cart, 'wrong');
+    expect(bad.headers.get('location')).toBe('/cm-reporting/blocked-call/login?error=signin&returnTo=%2Fcart-delivery');
+    const logged = await signIn(cart, password);
+    expect(logged.headers.get('location')).toBe('/cm-reporting/cart-delivery');
+    expect((await signIn('https://untrusted.invalid', password)).headers.get('location')).toBe('/cm-reporting/blocked-call');
+    const cookie = DRIVER_SESSION_COOKIE + '=' + logged.cookies.get(DRIVER_SESSION_COOKIE)!.value;
+    expect(logged.headers.get('set-cookie')).toContain('Max-Age=2');
+    for (const pathname of [cart, '/blocked-call']) {
+      expect(proxy(new NextRequest(base + pathname, { headers: { cookie } })).headers.get('x-middleware-next')).toBe('1');
+    }
+    vi.advanceTimersByTime(2000);
+    expect(driverSession(request('/api/auth/driver/session', {}, cookie)).status).toBe(401);
+    for (const pathname of [cart, '/blocked-call']) {
+      expect(proxy(new NextRequest(base + pathname, { headers: { cookie } })).status).toBe(303);
+    }
+    expect(driverSessionLifetime(new Date('2026-03-08T07:00:00Z'))).toBe(23 * 3600);
+    expect(driverSessionLifetime(new Date('2026-11-01T06:00:00Z'))).toBe(25 * 3600);
   });
 
   it('works independently of Microsoft configuration and the temporary guest window', async () => {
@@ -189,7 +222,7 @@ describe('driver password sessions', () => {
     expect(driverSession(request('/api/auth/driver/session', {}, cookie)).status).toBe(200);
     if (change === 'password') vi.stubEnv('CM_DRIVER_LOGIN_PASSWORD', `replacement-${randomUUID()}`);
     if (change === 'disable') vi.stubEnv('CM_DRIVER_LOGIN_PASSWORD', '');
-    if (change === 'expiry') vi.advanceTimersByTime(DRIVER_SESSION_SECONDS * 1000 + 1000);
+    if (change === 'expiry') vi.advanceTimersByTime(driverSessionLifetime() * 1000 + 1000);
     expect(driverSession(request('/api/auth/driver/session', {}, cookie)).status).toBe(401);
     expect(officeSession(request('/api/auth/session', {}, office)).status).toBe(200);
   });
@@ -238,6 +271,39 @@ it('lets signed-in drivers search addresses across communities with bounded, val
   expect(await response.json()).toEqual({ options: [{ community: 'Test community', address: '123 Test Street', street: 'Test Street' }], hasMore: false });
   expect((await getLocations(request(`${route}&scope=invalid`, {}, cookie))).status).toBe(400);
   expect((await getLocations(request(`/api/locations?kind=location&q=${'x'.repeat(501)}`, {}, cookie))).status).toBe(400);
+});
+
+it('lets a driver scan and submit a cart while reserving the register and saved photos for office staff', async () => {
+  runtime.storage = createLocalStorage(directory);
+  const { cookie } = await login();
+  const office = officeCookie();
+  const id = randomUUID();
+  const driverRoute = '/api/driver/cart-deliveries';
+  const register = '/api/cart-deliveries';
+  const photoRoute = register + '/' + id + '/photo';
+  const asset = '/api/cart-ocr/worker.min.js';
+  const form = () => reportForm(id, { action: 'recovered', siteAddress: '123 Test Street', rpcNumber: '00008', recordedBy: 'Other author' });
+  const submit = (session: string, source = origin) => driverCart(request(driverRoute, { method: 'POST', headers: { origin: source }, body: form() }, session));
+  expect((await submit(office)).status).toBe(401);
+  expect((await submit(cookie, 'https://other.invalid')).status).toBe(403);
+  for (const pathname of [register, photoRoute]) {
+    expect(proxy(new NextRequest(base + pathname, { headers: { cookie } })).status).toBe(401);
+  }
+  expect(proxy(new NextRequest(base + asset, { headers: { cookie } })).headers.get('x-middleware-next')).toBe('1');
+  const context = { params: Promise.resolve({ asset: 'worker.min.js' }) };
+  expect((await ocrAsset(request(asset), context)).status).toBe(401);
+  expect((await ocrAsset(request(asset, {}, cookie), context)).headers.get('Content-Type')).toBe('text/javascript');
+  expect((await ocrAsset(request(asset, {}, cookie), { params: Promise.resolve({ asset: 'unknown.file' }) })).status).toBe(404);
+  const saved = await submit(cookie);
+  expect(saved.status).toBe(201);
+  expect(await saved.json()).toEqual({ receipt: { id, referenceNumber: 'CM-CART-000001' } });
+  expect((await listCarts(request(register, {}, cookie))).status).toBe(401);
+  const photoContext = { params: Promise.resolve({ id }) };
+  expect((await cartPhoto(request(photoRoute, {}, cookie), photoContext)).status).toBe(401);
+  const result = await (await listCarts(request(register, {}, office))).json() as { records: unknown[] };
+  expect(result.records).toEqual([expect.objectContaining({ action: 'recovered', recordedBy: 'Driver', rpcNumber: '00008' })]);
+  const proof = await cartPhoto(request(photoRoute, {}, office), photoContext);
+  expect(Buffer.from(await proof.arrayBuffer())).toEqual(photoBytes);
 });
 
 it('validates locations, report type, photos and submission origin', async () => {

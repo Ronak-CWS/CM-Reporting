@@ -25,7 +25,7 @@ it('shows an independent password form without exposing the configured password'
   render(await DriverLogin({ searchParams: Promise.resolve({ error: 'signin', returnTo: 'https://untrusted.invalid' }) }));
   expect(screen.getByRole('heading', { name: 'Driver sign-in' })).toBeTruthy();
   expect(screen.getByLabelText('Driver password').getAttribute('type')).toBe('password');
-  const form = screen.getByRole('button', { name: 'Open blocked-call form' }).closest('form')!;
+  const form = screen.getByRole('button', { name: 'Open driver reporting' }).closest('form')!;
   expect(form.getAttribute('method')).toBe('post');
   expect(form.getAttribute('action')).toBe('/cm-reporting/api/auth/driver');
   expect(screen.queryByRole('link', { name: 'Sign in with Microsoft' })).toBeNull();
@@ -37,6 +37,14 @@ it('shows an independent password form without exposing the configured password'
 it('uses an absolute destination to avoid adding the application base path twice after sign-in', async () => {
   state.authenticated = true;
   await expect(DriverLogin({ searchParams: Promise.resolve({}) })).rejects.toThrow('Redirect: https://cm.test/cm-reporting/blocked-call');
+});
+
+it('remembers the cart destination through the shared sign-in form', async () => {
+  render(await DriverLogin({ searchParams: Promise.resolve({ returnTo: '/cart-delivery' }) }));
+  expect(screen.getByRole('button', { name: 'Open driver reporting' }).closest('form')?.getAttribute('action'))
+    .toBe('/cm-reporting/api/auth/driver?returnTo=%2Fcart-delivery');
+  state.authenticated = true;
+  await expect(DriverLogin({ searchParams: Promise.resolve({ returnTo: '/cart-delivery' }) })).rejects.toThrow('Redirect: https://cm.test/cm-reporting/cart-delivery');
 });
 
 it('shows and hides a short entered password without submitting or changing it', async () => {
@@ -64,7 +72,7 @@ it('shows and hides a short entered password without submitting or changing it',
   expect(input.value).toBe('7');
   expect(screen.getByRole('button', { name: 'Show password' }).getAttribute('aria-pressed')).toBe('false');
   expect(onSubmit).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button', { name: 'Open blocked-call form' }));
+  await user.click(screen.getByRole('button', { name: 'Open driver reporting' }));
   expect(onSubmit).toHaveBeenCalledOnce();
 });
 

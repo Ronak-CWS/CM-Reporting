@@ -1,11 +1,18 @@
 import { createHash } from 'node:crypto';
 import { appPath } from './app-path.js';
+import { edmontonDateKey, edmontonTimestamp } from './report-time.ts';
 
 // Fixed Microsoft session lifetime; activity does not renew it.
 export const SESSION_SECONDS = 7 * 24 * 60 * 60;
 export const FLOW_SECONDS = 10 * 60;
 export const GUEST_SESSION_SECONDS = 60 * 60;
-export const DRIVER_SESSION_SECONDS = 12 * 60 * 60;
+export function driverSessionLifetime(issued = new Date()) {
+  const nextDay = new Date(Date.parse(edmontonDateKey(issued)) + 86_400_000);
+  // At 00:00 UTC it is still evening in Edmonton, with the offset used at the coming local midnight.
+  const offset = edmontonTimestamp(nextDay).slice(-6);
+  const midnight = Date.parse(nextDay.toISOString().slice(0, 10) + 'T00:00:00' + offset);
+  return Math.floor(midnight / 1000) - Math.floor(issued.getTime() / 1000);
+}
 export const DRIVER_SESSION_COOKIE = 'cm_reporting_driver';
 export const SESSION_COOKIE = 'cm_reporting_session';
 export const FLOW_COOKIE = 'cm_reporting_login';
@@ -85,7 +92,7 @@ export function driverLoginConfig() {
   // Driver access is independent of the Microsoft registration and guest window.
   return {
     passwordDigest: createHash('sha256').update(password).digest(),
-    policy: `driver:v1:${createHash('sha256').update(JSON.stringify([
+    policy: `driver:v2:${createHash('sha256').update(JSON.stringify([
       publicOrigin(), appPath('/'), password,
     ])).digest('hex')}`,
   };

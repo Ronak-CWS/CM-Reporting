@@ -51,6 +51,23 @@ export const reportRecords = sqliteTable(
   ],
 );
 
+export const cartDeliveries = sqliteTable('cart_deliveries', {
+  sequence: integer('sequence').primaryKey({ autoIncrement: true }),
+  id: text('id').notNull().unique(),
+  action: text('action', { enum: ['delivered', 'picked_up'] }).notNull(),
+  binAction: text('bin_action', { enum: ['recovered', 'replaced'] }),
+  registeredCommunity: text('registered_community').notNull(),
+  siteAddress: text('site_address').notNull(),
+  rpcNumber: text('rpc_number').notNull(),
+  recordedAt: text('recorded_at').notNull(),
+  recordedBy: text('recorded_by').notNull(),
+  photoStorageKey: text('photo_storage_key').notNull(),
+  photoName: text('photo_name').notNull(),
+  photoType: text('photo_type').notNull(),
+  photoSize: integer('photo_size').notNull(),
+  requestHash: text('request_hash').notNull(),
+});
+
 export const reportBlockages = sqliteTable('report_blockages', {
   recordId: text('record_id').primaryKey().references(() => reportRecords.id),
   scope: text('scope', { enum: ['pickup', 'street'] }).notNull(),

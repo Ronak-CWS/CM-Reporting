@@ -94,10 +94,10 @@ export function deleteLoginFlow(token: string) {
   if (validToken(token)) database().prepare('DELETE FROM login_flows WHERE token_hash = ?').run(hash(token));
 }
 
-export function createSession(user: SessionUser, policy: string, maxAge = SESSION_SECONDS) {
+export function createSession(user: SessionUser, policy: string, maxAge = SESSION_SECONDS, issuedAt = now()) {
   removeExpired();
   const token = randomBytes(32).toString('base64url');
-  database().prepare('INSERT INTO sessions VALUES (?, ?, ?, ?)').run(hash(token), policy, JSON.stringify(user), now() + Math.min(maxAge, SESSION_SECONDS));
+  database().prepare('INSERT INTO sessions VALUES (?, ?, ?, ?)').run(hash(token), policy, JSON.stringify(user), issuedAt + Math.min(maxAge, SESSION_SECONDS));
   return token;
 }
 

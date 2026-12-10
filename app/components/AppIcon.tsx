@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 
-export type AppIconName = 'camera' | 'dashboard' | 'daily' | 'complaints' | 'exports' | 'clock' | 'check' | 'search' | 'filter' | 'eye' | 'eye-off' | 'mail' | 'edit';
+export type AppIconName = 'camera' | 'dashboard' | 'daily' | 'complaints' | 'exports' | 'clock' | 'check' | 'search' | 'filter' | 'eye' | 'eye-off' | 'mail' | 'edit' | 'carts' | 'barcode';
 
 const icons: Record<AppIconName, ReactNode> = {
+  carts: <><path d="M4 6h15M6 6l1.5 13h9L18 6M8 6V3.5h7V6M11 9v7m3-7v7" /><circle cx="8.5" cy="20.5" r="1" /><circle cx="16" cy="20.5" r="1" /></>,
+  barcode: <><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M7 8v8m3-8v8m3-8v8m4-8v8" /></>,
   edit: <><path d="m14 5 5 5M4 20l4.5-1 12-12a2 2 0 0 0-4-4l-12 12L4 20Z" /></>,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 6 9 7 9-7" /></>,
   eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,

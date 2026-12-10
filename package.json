@@ -10,6 +10,7 @@
     "build": "next build --webpack",
     "start": "node scripts/start-server.mjs",
     "server:check": "node scripts/check-server.mjs",
+    "geotab:check": "node scripts/check-geotab.mjs",
     "email:check": "node scripts/check-email.mjs",
     "report:check": "node scripts/check-report.mjs",
     "email:worker": "node scripts/email-worker.mjs",

@@ -1,3 +1,4 @@
+import { communityRegion, effectiveRegion, storedRegionSql, type ReportRegion } from './report-regions';
 import { getDatabase, getPhotoStorage, type StorageDatabase } from './local-storage';
 import { appPath } from './app-path.js';
 import { InputError } from './input-error';
@@ -31,6 +32,7 @@ const CREATE_REPORT_RECORDS_TABLE = `
     record_type TEXT NOT NULL CHECK (record_type IN ('daily', 'complaint')),
     occurred_at TEXT NOT NULL,
     reported_at TEXT NOT NULL,
+    region TEXT,
     registered_community TEXT NOT NULL,
     site_address TEXT NOT NULL DEFAULT '',
     route_number TEXT NOT NULL DEFAULT '',
@@ -81,6 +83,7 @@ async function initializeSchema(database: StorageDatabase) {
       id TEXT NOT NULL UNIQUE,
       action TEXT NOT NULL CHECK (action IN ('delivered', 'picked_up')),
       bin_action TEXT CHECK (bin_action IN ('recovered', 'replaced')),
+      region TEXT,
       registered_community TEXT NOT NULL,
       site_address TEXT NOT NULL,
       rpc_number TEXT NOT NULL,
@@ -95,11 +98,13 @@ async function initializeSchema(database: StorageDatabase) {
     )`),
     database.prepare(EMAIL_OUTBOX_SQL),
   ]);
-  for (const [name, upgrade] of [
-    ['bin_action', "ALTER TABLE cart_deliveries ADD COLUMN bin_action TEXT CHECK (bin_action IN ('recovered', 'replaced'))"],
-    ['replaced_bin_rpc_number', 'ALTER TABLE cart_deliveries ADD COLUMN replaced_bin_rpc_number TEXT'],
+  for (const [table, name, upgrade] of [
+    ['report_records', 'region', 'ALTER TABLE report_records ADD COLUMN region TEXT'],
+    ['cart_deliveries', 'region', 'ALTER TABLE cart_deliveries ADD COLUMN region TEXT'],
+    ['cart_deliveries', 'bin_action', "ALTER TABLE cart_deliveries ADD COLUMN bin_action TEXT CHECK (bin_action IN ('recovered', 'replaced'))"],
+    ['cart_deliveries', 'replaced_bin_rpc_number', 'ALTER TABLE cart_deliveries ADD COLUMN replaced_bin_rpc_number TEXT'],
   ]) {
-    const column = database.prepare("SELECT 1 FROM pragma_table_info('cart_deliveries') WHERE name = ?").bind(name);
+    const column = database.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").bind(table, name);
     if (await column.first()) continue;
     try { await database.prepare(upgrade).run(); }
     catch (error) { if (!await column.first()) throw error; } // Another process may have upgraded it first.
@@ -173,7 +178,7 @@ async function submissionHash(input: CreateReportRecordInput, photos: ValidatedP
   }
   // The receive time changes on a retry; the driver's content does not.
   // Complaint-only fields must not change hashes for blocked calls saved before this field existed.
-  const encoded = new TextEncoder().encode(JSON.stringify({ ...input, categoryOtherReason: undefined, occurredAt: '', photos: photoHashes }));
+  const encoded = new TextEncoder().encode(JSON.stringify({ ...input, region: undefined, categoryOtherReason: undefined, occurredAt: '', photos: photoHashes }));
   const digest = await crypto.subtle.digest('SHA-256', encoded);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
@@ -199,6 +204,7 @@ function buildReferenceNumber(recordType: ReportRecord['recordType'], occurredAt
 function recordWhere(filters: ReportFilters) {
   const conditions = ['1 = 1'];
   const values: SQLInputValue[] = [];
+  if (filters.region) { conditions.push(storedRegionSql('r') + ' = ?'); values.push(filters.region); }
   if (filters.type) { conditions.push('r.record_type = ?'); values.push(filters.type); }
   if (filters.statuses?.length) {
     conditions.push(`r.status IN (${filters.statuses.map(() => '?').join(', ')})`);
@@ -285,20 +291,22 @@ export async function listReportRecords(filters: ReportFilters = {}) {
   return attachEvidence(result.results.map(mapRow));
 }
 
-export async function reportingOverview() {
+export async function reportingOverview(region?: ReportRegion) {
   await ensureSchema();
   const today = edmontonDateKey();
+  const where = region ? ' WHERE ' + storedRegionSql('r') + ' = ?' : '';
+  const args = region ? [region] : [];
   const [counts, recent] = await getDatabase().batch<DatabaseRow>([
     getDatabase().prepare(`SELECT
-      count(CASE WHEN substr(occurred_at, 1, 10) = ?1 THEN 1 END) AS todayRecords,
-      count(DISTINCT CASE WHEN substr(occurred_at, 1, 10) = ?1 THEN registered_community END) AS todayCommunities,
+      count(CASE WHEN substr(occurred_at, 1, 10) = clock.today THEN 1 END) AS todayRecords,
+      count(DISTINCT CASE WHEN substr(occurred_at, 1, 10) = clock.today THEN registered_community END) AS todayCommunities,
       count(CASE WHEN status != 'Resolved' THEN 1 END) AS openActions,
       count(CASE WHEN status != 'Resolved' AND priority IN ('High', 'Urgent') THEN 1 END) AS flaggedActions,
-      count(CASE WHEN record_type = 'complaint' AND substr(occurred_at, 1, 10) = ?1 THEN 1 END) AS todayComplaints,
-      count(CASE WHEN record_type = 'complaint' AND substr(occurred_at, 1, 10) = ?1 AND status != 'Open' THEN 1 END) AS acknowledgedComplaints,
-      count(CASE WHEN substr(resolved_at, 1, 10) = ?1 THEN 1 END) AS resolvedToday
-      FROM report_records`).bind(today),
-    getDatabase().prepare(`SELECT r.* FROM report_records r ORDER BY ${recordOrder} LIMIT 5`),
+      count(CASE WHEN record_type = 'complaint' AND substr(occurred_at, 1, 10) = clock.today THEN 1 END) AS todayComplaints,
+      count(CASE WHEN record_type = 'complaint' AND substr(occurred_at, 1, 10) = clock.today AND status != 'Open' THEN 1 END) AS acknowledgedComplaints,
+      count(CASE WHEN substr(resolved_at, 1, 10) = clock.today THEN 1 END) AS resolvedToday
+      FROM report_records r CROSS JOIN (SELECT ? AS today) clock${where}`).bind(today, ...args),
+    getDatabase().prepare(`SELECT r.* FROM report_records r${where} ORDER BY ${recordOrder} LIMIT 5`).bind(...args),
   ]);
   return { overview: counts.results[0] as unknown as ReportingOverview, records: await attachEvidence(recent.results.map(mapRow)) };
 }
@@ -317,6 +325,7 @@ export async function createReportRecord(input: CreateReportRecordInput, photos:
     const existing = await existingSubmission(id, requestHash);
     if (existing) return existing;
   }
+  const region = effectiveRegion(input.region, input.registeredCommunity, input.employeeTitle);
   const referenceNumber = buildReferenceNumber(input.recordType, input.occurredAt);
   const resolvedAt = input.status === 'Resolved' ? input.resolvedAt || edmontonTimestamp() : '';
   const storedPhotos: Array<ReportPhoto & { storageKey: string }> = [];
@@ -326,14 +335,14 @@ export async function createReportRecord(input: CreateReportRecordInput, photos:
     .prepare(
       `INSERT INTO report_records (
         id, reference_number, record_type, occurred_at, reported_at,
-        registered_community, site_address, route_number, service_type,
+        region, registered_community, site_address, route_number, service_type,
         category, priority, status, contact_medium, employee_name,
         employee_title, customer_name, customer_address,
         customer_contact_information, issue_description, root_cause,
         corrective_action, resolution_description, resolution_due_at,
         resolved_at, assigned_to, created_at, updated_at
       ) VALUES (
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       )`,
     )
     .bind(
@@ -342,6 +351,7 @@ export async function createReportRecord(input: CreateReportRecordInput, photos:
       input.recordType,
       input.occurredAt,
       now,
+      region,
       input.registeredCommunity,
       input.siteAddress,
       input.routeNumber,
@@ -419,7 +429,7 @@ export async function createReportRecord(input: CreateReportRecordInput, photos:
     throw error;
   }
 
-  return { ...input, id, referenceNumber, reportedAt: now, createdAt: now, updatedAt: now,
+  return { ...input, region, id, referenceNumber, reportedAt: now, createdAt: now, updatedAt: now,
     resolvedAt, photos: storedPhotos.map(({ id: photoId, fileName, contentType, size, url }) => ({ id: photoId, fileName, contentType, size, url })) };
 }
 
@@ -439,6 +449,7 @@ export async function updateRecordFields(id: string, expectedUpdatedAt: string, 
   if (!isComplaint) await attachEvidence([current]);
   const parsed = isComplaint ? { fields: parseComplaintChanges(payload, current), blockage: null } : parseBlockedCallChanges(payload, current);
   const { categoryOtherReason, ...fields }: Partial<Record<string, string>> = parsed.fields;
+  if (fields.registeredCommunity && fields.registeredCommunity !== current.registeredCommunity) fields.region = communityRegion(fields.registeredCommunity);
   // Both parsers return allowlisted columns. User-supplied values are always bound.
   const assignments = Object.keys(fields).map((name) => name.replace(/[A-Z]/g, (letter) => '_' + letter.toLowerCase()) + ' = ?');
   assignments.push('updated_at = ?');

@@ -3,6 +3,7 @@ import type { BlockageScope, CreateReportRecordInput } from './report-types';
 import { edmontonTimestamp } from './report-time';
 import { normalizedVehiclePlates, vehiclePlateError } from './vehicle-plates';
 import { getLocationCatalogue } from './location-catalogue-store';
+import { submissionRegion } from './report-regions';
 import { InputError } from './input-error';
 export { InputError } from './input-error';
 
@@ -53,7 +54,7 @@ export function parseBlockedCallInput(payload: unknown, now = new Date()): Creat
   const issueDescription = describeBlockage(approvedLocation.siteAddress, blockage);
 
   return {
-    recordType: 'daily', occurredAt: edmontonTimestamp(now), ...approvedLocation,
+    recordType: 'daily', occurredAt: edmontonTimestamp(now), ...approvedLocation, region: submissionRegion(body.region, approvedLocation.registeredCommunity),
     routeNumber: text(body, 'routeNumber', 80), serviceType: BLOCKED_CALL_SERVICE,
     category: 'Blocked call', categoryOtherReason: '', priority: 'Normal', status: 'Open',
     employeeName, employeeTitle: '', contactMedium: '', customerName: '',

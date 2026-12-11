@@ -1,3 +1,5 @@
+import type { ReportRegion } from './report-regions';
+
 export type CartAction = 'delivered' | 'replaced';
 export type CartDirection = 'delivered' | 'picked_up';
 
@@ -12,6 +14,7 @@ export interface CartDelivery {
   id: string;
   referenceNumber: string;
   action: CartAction | CartDirection | 'recovered';
+  region?: ReportRegion;
   registeredCommunity: string;
   siteAddress: string;
   rpcNumber: string;

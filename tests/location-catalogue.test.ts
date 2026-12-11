@@ -13,6 +13,16 @@ vi.mock('../lib/location-catalogue-store', async () => {
 
 describe('approved location catalogue', () => {
   const catalogue = createLocationCatalogue(locations);
+  it('limits suggestions to the chosen region before the result cap and when matching full mailing addresses', () => {
+    const southern = Array.from({ length: 30 }, (_, n) => ({ community: 'Brooks', address: (n + 1) + ' MAIN STREET', street: 'MAIN STREET' }));
+    const northern = { community: 'Fort McMurray', address: '99 MAIN STREET', street: 'MAIN STREET' };
+    const book = createLocationCatalogue([...southern, northern]);
+    expect(book.searchLocations('main', 'pickup', 'Wood Buffalo')).toEqual({ options: [northern], hasMore: false });
+    expect(book.searchLocations('main', 'pickup', 'Southern Alberta').hasMore).toBe(true);
+    expect(book.search('community', '', '', 'Wood Buffalo').options).toEqual(['Fort McMurray']);
+    expect(book.search('address', '99', 'Fort McMurray', 'Southern Alberta').options).toEqual([]);
+    expect(book.searchLocations('99 Main St, Fort McMurray, AB, Canada', 'pickup', 'Southern Alberta').options).toEqual([]);
+  });
   it('filters addresses and streets to the selected community and searches all words', () => {
     expect(catalogue.search('community', 'test').options).toEqual(['Test community']);
     expect(catalogue.search('address', 'street 123', 'test community').options).toEqual(['123 Test Street']);

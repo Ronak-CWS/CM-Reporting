@@ -5,6 +5,7 @@ import { submitBlockedCall } from '../../../lib/blocked-call-submission';
 import { readReportBody } from '../../../lib/request-body';
 import { registeredComplaintCommunity } from '../../../lib/complaint-edit';
 import { complaintCategoryError } from '../../../lib/complaint-options';
+import { submissionRegion } from '../../../lib/report-regions';
 import { parseReportFilters } from '../../../lib/report-filters';
 import {
   createReportRecord,
@@ -106,6 +107,7 @@ function parseCreateInput(payload: unknown): CreateReportRecordInput {
     const categoryError = complaintCategoryError(input.category, input.categoryOtherReason);
     if (categoryError) throw new InputError(categoryError);
     input.registeredCommunity = registeredComplaintCommunity(input.registeredCommunity);
+    input.region = submissionRegion(body.region, input.registeredCommunity);
   }
 
   return input;
@@ -150,12 +152,10 @@ export async function GET(request: Request) {
   if (denied) return denied;
   try {
     const params = new URL(request.url).searchParams;
-    if (params.get('view') === 'overview') {
-      return NextResponse.json(await reportingOverview(), { headers: { 'Cache-Control': 'private, no-store' } });
-    }
     let filters;
     try { filters = parseReportFilters(params); }
     catch (error) { throw new InputError(error instanceof Error ? error.message : 'Check the filters.'); }
+    if (params.get('view') === 'overview') return NextResponse.json(await reportingOverview(filters.region), { headers: { 'Cache-Control': 'private, no-store' } });
     if (params.has('groupBy')) {
       if (params.getAll('groupBy').length !== 1 || params.get('groupBy') !== 'week' || params.has('cursor')) {
         throw new InputError('Choose weekly grouping without a record cursor.');

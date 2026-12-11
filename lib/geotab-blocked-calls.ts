@@ -44,7 +44,7 @@ function makeReport(trigger: Trigger, vehicle: string, driver: string, location:
   const occurredAt = edmontonTimestamp(new Date(trigger.occurredAt));
   const resolved = occurredAt.slice(0,10) < weekStart;
   return {
-    recordType: 'daily', occurredAt, registeredCommunity: approved?.registeredCommunity || community, siteAddress,
+    recordType: 'daily', occurredAt, region: 'Wood Buffalo', registeredCommunity: approved?.registeredCommunity || community, siteAddress,
     category: 'Blocked call', categoryOtherReason: '', serviceType: BLOCKED_CALL_SERVICE, routeNumber: '',
     employeeName: driver || 'Geotab', employeeTitle: 'Geotab camera import', priority: 'Normal',
     contactMedium: '', customerName: '', customerAddress: '', customerContactInformation: '',

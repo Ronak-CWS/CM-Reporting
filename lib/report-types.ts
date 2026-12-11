@@ -1,3 +1,5 @@
+import type { ReportRegion } from './report-regions';
+
 export type RecordType = 'daily' | 'complaint';
 
 export type RecordStatus = 'Open' | 'In progress' | 'Resolved';
@@ -30,6 +32,7 @@ export interface ReportRecord {
   recordType: RecordType;
   occurredAt: string;
   reportedAt: string;
+  region?: ReportRegion;
   registeredCommunity: string;
   siteAddress: string;
   routeNumber: string;

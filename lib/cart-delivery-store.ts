@@ -1,3 +1,4 @@
+import { effectiveRegion, regionFilter, storedRegionSql, submissionRegion } from './report-regions';
 import { createHash, randomUUID } from 'node:crypto';
 import { appPath } from './app-path.js';
 import { CART_RPC_LIMIT, cartReferenceNumber, type CartDirection, type CartDelivery } from './cart-delivery';
@@ -13,6 +14,7 @@ interface CartRow {
   id: string;
   action: CartDirection;
   bin_action: 'recovered' | 'replaced' | null;
+  region: string | null;
   registered_community: string;
   site_address: string;
   rpc_number: string;
@@ -29,6 +31,7 @@ interface CartRow {
 function cartRecord(row: CartRow): CartDelivery {
   return {
     id: row.id, referenceNumber: cartReferenceNumber(row.sequence),
+    region: effectiveRegion(row.region, row.registered_community),
     action: row.bin_action ?? row.action, registeredCommunity: row.registered_community, siteAddress: row.site_address,
     rpcNumber: row.rpc_number, replacedBinRpcNumber: row.replaced_bin_rpc_number,
     recordedAt: row.recorded_at, recordedBy: row.recorded_by,
@@ -67,6 +70,7 @@ export async function saveCartDelivery(payload: unknown, files: File[], id: stri
   if (!catalogue.available) throw new InputError('The service address list is not available. Please contact the office.', 503);
   const location = catalogue.resolve('pickup', body.registeredCommunity, body.siteAddress);
   if (!location) throw new InputError('Choose a service address from the list.');
+  const region = submissionRegion(body.region, location.registeredCommunity);
   if (files.length !== 1) throw new InputError('Add one photo of the cart.');
   const [photo] = await validatePhotos(files);
   const details = [action, location, rpcNumber, recordedBy, photo.fileName, photo.contentType];
@@ -88,10 +92,10 @@ export async function saveCartDelivery(payload: unknown, files: File[], id: stri
   try {
     await storage.put(key, photo.bytes, { httpMetadata: { contentType: photo.contentType } });
     const [, selected] = await db.batch<CartRow>([
-      db.prepare(`INSERT INTO cart_deliveries (id, action, bin_action, registered_community, site_address, rpc_number, replaced_bin_rpc_number,
+      db.prepare(`INSERT INTO cart_deliveries (id, action, bin_action, region, registered_community, site_address, rpc_number, replaced_bin_rpc_number,
         recorded_at, recorded_by, photo_storage_key, photo_name, photo_type, photo_size, request_hash)
-        VALUES (?, 'delivered', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-        .bind(id, action === 'replaced' ? 'replaced' : null, location.registeredCommunity, location.siteAddress,
+        VALUES (?, 'delivered', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+        .bind(id, action === 'replaced' ? 'replaced' : null, region, location.registeredCommunity, location.siteAddress,
           rpcNumber, replacedBinRpcNumber, new Date().toISOString(), recordedBy, key, photo.fileName, photo.contentType, photo.bytes.byteLength, hash),
       db.prepare('SELECT * FROM cart_deliveries WHERE id = ?').bind(id),
     ]);
@@ -113,10 +117,17 @@ export async function listCartDeliveries(params: URLSearchParams) {
   }
   await ensureSchema();
   const db = getDatabase();
-  const match = search ? `WHERE (instr(lower(site_address), lower(?)) OR instr(lower(rpc_number), lower(?))
+  const region = regionFilter(params);
+  const conditions: string[] = [];
+  const args: string[] = [];
+  if (region) { conditions.push(storedRegionSql('cart_deliveries') + ' = ?'); args.push(region); }
+  if (search) {
+    conditions.push(`(instr(lower(site_address), lower(?)) OR instr(lower(rpc_number), lower(?))
     OR instr(lower(replaced_bin_rpc_number), lower(?)) OR instr(lower(registered_community), lower(?))
-    OR instr(lower(printf('CM-CART-%06d', sequence)), lower(?)))` : '';
-  const args = search ? [search, search, search, search, search] : [];
+    OR instr(lower(printf('CM-CART-%06d', sequence)), lower(?)))`);
+    args.push(search, search, search, search, search);
+  }
+  const match = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
   const after = cursor ? `${match ? 'AND' : 'WHERE'} sequence < ?` : '';
   const [count, page] = await db.batch<CartRow & { total: number }>([
     db.prepare(`SELECT COUNT(*) AS total FROM cart_deliveries ${match}`).bind(...args),

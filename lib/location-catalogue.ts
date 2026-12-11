@@ -1,3 +1,5 @@
+import { communityRegion, type ReportRegion } from './report-regions.ts';
+
 export interface ServiceLocation { community: string; address: string; street: string }
 export type LocationKind = 'community' | 'address' | 'street';
 export interface LocationSuggestions<T = string> { options: T[]; hasMore: boolean }
@@ -97,33 +99,36 @@ export function createLocationCatalogue(rows: ServiceLocation[]) {
   }
   const searchableLocations = [...locations.values()]
     .sort((a, b) => a.address.localeCompare(b.address, 'en-CA', { numeric: true }) || a.community.localeCompare(b.community, 'en-CA'))
-    .map((location) => ({ location, text: key(`${location.address} ${location.community} ${location.community === fortMcMurray ? fortMacAliases.join(' ') : ''}`) }));
+    .map((location) => ({ location, region: communityRegion(location.community), text: key(`${location.address} ${location.community} ${location.community === fortMcMurray ? fortMacAliases.join(' ') : ''}`) }));
 
   return {
     available: communities.size > 0,
     resolveCommunity(name: string) {
       return communities.get(communityKey(name))?.label || null;
     },
-    searchLocations(query: string, scope: 'pickup' | 'street' = 'pickup'): LocationSuggestions<ServiceLocation> {
+    searchLocations(query: string, scope: 'pickup' | 'street' = 'pickup', region?: ReportRegion): LocationSuggestions<ServiceLocation> {
       const tokens = key(query).split(/\s+/).filter(Boolean);
       if (!tokens.length) return { options: [], hasMore: false };
       const matches: ServiceLocation[] = [];
       const mailing = mailingAddress(query);
       if (mailing) {
+        if (region && communityRegion(mailing.community) !== region) return suggestions(matches);
         for (const label of matchingLabels('address', mailing.community, query, mailing)) {
           const row = locations.get(JSON.stringify([communityKey(mailing.community), key(label)]));
           if (row && (scope === 'pickup' || row.street)) matches.push(row);
         }
         return suggestions(matches);
       }
-      for (const { location, text } of searchableLocations) {
+      for (const { location, text, region: locationRegion } of searchableLocations) {
+        if (region && region !== locationRegion) continue;
         if (scope === 'street' && !location.street) continue;
         if (tokens.every((token) => text.includes(token))) matches.push(location);
         if (matches.length === 26) break;
       }
       return suggestions(matches);
     },
-    search(kind: LocationKind, query: string, community = ''): LocationSuggestions {
+    search(kind: LocationKind, query: string, community = '', region?: ReportRegion): LocationSuggestions {
+      if (region && kind !== 'community' && communityRegion(community) !== region) return suggestions([]);
       const list = kind === 'community' ? communityLabels : lists.get(communityKey(community))?.[kind === 'street' ? 'streets' : 'addresses'].sorted || [];
       const tokens = key(query).split(/\s+/).filter(Boolean);
       const mailing = kind === 'community' ? null : mailingAddress(query);
@@ -132,6 +137,7 @@ export function createLocationCatalogue(rows: ServiceLocation[]) {
       const matches = [...exact];
       const locality = mergedLocalities.get(key(community));
       for (const value of list) {
+        if (region && kind === 'community' && communityRegion(value) !== region) continue;
         if (exact.includes(value)) continue;
         if (kind !== 'community' && locality && !value.endsWith(` (${locality})`)) continue;
         const aliases = kind === 'community' && value === fortMcMurray ? [...fortMacAliases, ...mergedLocalities.values()] : [];

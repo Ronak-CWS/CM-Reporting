@@ -1,4 +1,5 @@
 import type { ReportRecord } from './report-types';
+import { effectiveRegion } from './report-regions.ts';
 
 function ReportRecordPriority(value: string): ReportRecord['priority'] {
   return value === 'Low' || value === 'High' || value === 'Urgent'
@@ -21,6 +22,7 @@ export function mapRow(row: Record<string, unknown>): ReportRecord {
     recordType: asText(row.record_type) === 'complaint' ? 'complaint' : 'daily',
     occurredAt: asText(row.occurred_at),
     reportedAt: asText(row.reported_at),
+    region: effectiveRegion(row.region, asText(row.registered_community), asText(row.employee_title)),
     registeredCommunity: asText(row.registered_community),
     siteAddress: asText(row.site_address),
     routeNumber: asText(row.route_number),

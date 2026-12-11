@@ -43,6 +43,13 @@
       "when": 1797016792254,
       "tag": "0005_replaced_bin_rpc",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797019259974,
+      "tag": "0006_reporting_regions",
+      "breakpoints": true
     }
   ]
 }

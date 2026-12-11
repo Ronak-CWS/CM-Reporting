@@ -1,6 +1,8 @@
 import { edmontonDateKey } from './report-time';
 import type { RecordPriority, RecordStatus, RecordType, ReportRecord } from './report-types';
 
+import { regionFilter, type ReportRegion } from './report-regions';
+
 export const RECORD_PAGE_SIZE = 50;
 export const STATUSES: RecordStatus[] = ['Open', 'In progress', 'Resolved'];
 export const PRIORITIES: RecordPriority[] = ['Low', 'Normal', 'High', 'Urgent'];
@@ -8,6 +10,7 @@ export type DateMode = 'all' | 'day' | 'range';
 export interface DateFilter { mode: DateMode; from: string; to: string }
 export interface ReportFilters {
   type?: RecordType;
+  region?: ReportRegion;
   statuses?: RecordStatus[];
   priorities?: RecordPriority[];
   search?: string;
@@ -55,6 +58,7 @@ export function parseReportFilters(params: URLSearchParams): ReportFilters {
   for (const key of ['type', 'q', 'from', 'to', 'dateMode', 'cursor']) {
     if (params.getAll(key).length > 1) throw new Error(`Supply only one ${key} filter.`);
   }
+  const region = regionFilter(params);
   const type = params.get('type') || '';
   const selectedStatuses = params.getAll('status').filter(Boolean);
   const selectedPriorities = params.getAll('priority').filter(Boolean);
@@ -75,6 +79,7 @@ export function parseReportFilters(params: URLSearchParams): ReportFilters {
   const error = dateFilterError({ mode: mode as DateMode, from, to });
   if (error) throw new Error(error);
   return {
+    ...(region ? { region } : {}),
     ...(type ? { type: type as RecordType } : {}),
     ...(statuses.length ? { statuses } : {}),
     ...(priorities.length ? { priorities } : {}),

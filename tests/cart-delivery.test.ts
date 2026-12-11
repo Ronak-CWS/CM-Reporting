@@ -104,7 +104,7 @@ describe('cart labels', () => {
 describe('cart movement register and evidence', () => {
   it('validates the address, action, RPC and one real image before writing', async () => {
     for (const change of [{ siteAddress: 'Unlisted' }, { registeredCommunity: 'Second community' }, { action: 'unknown' }, { action: 'recovered' }, { action: 'picked_up' },
-      { rpcNumber: '' }, { rpcNumber: 123 }, { rpcNumber: 'a'.repeat(251) },
+      { region: 'Wood Buffalo' }, { region: '' }, { region: 'Unknown' }, { rpcNumber: '' }, { rpcNumber: 123 }, { rpcNumber: 'a'.repeat(251) },
       { replacedBinRpcNumber: 89 }, { replacedBinRpcNumber: 'a'.repeat(251) }, { replacedBinRpcNumber: '00\n89' }]) {
       expect((await submit(randomUUID(), change)).status).toBe(400);
     }
@@ -121,7 +121,9 @@ describe('cart movement register and evidence', () => {
     expect(replies.map(result => result.status)).toEqual([201, 201]);
     const receipt = await replies[0].json() as { receipt: { id: string; referenceNumber: string } };
     expect(await replies[1].json()).toEqual(receipt);
-    expect(await (await submit(id)).json()).toEqual(receipt);
+    expect(await (await submit(id, { region: 'Southern Alberta' })).json()).toEqual(receipt);
+    expect((await list('?region=Southern+Alberta')).records[0]).toMatchObject({ id, region: 'Southern Alberta' });
+    expect((await list('?region=Wood+Buffalo')).total).toBe(0);
     expect((await submit(id, { action: 'recovered' })).status).toBe(409);
     expect((await submit(id, { replacedBinRpcNumber: '000090' })).status).toBe(409);
     expect(await readdir(path.join(directory, 'photos', 'reports', id))).toHaveLength(1);

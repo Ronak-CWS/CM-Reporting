@@ -5,9 +5,13 @@ import { CART_ACTION_LABELS, type CartDelivery } from '../../lib/cart-delivery';
 import { useRecordPage } from '../../lib/use-record-page';
 import AppIcon from './AppIcon';
 import { appPath } from '../../lib/app-path.js';
+import { albertaTimeZone } from '../../lib/report-time';
 import ReportPhotoPreview from './ReportPhotoPreview';
 
-const recordedTime = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Edmonton', dateStyle: 'medium', timeStyle: 'short' });
+function recordedTime(value: string) {
+  const date = new Date(value);
+  return date.toLocaleString('en-CA', { timeZone: albertaTimeZone(date), dateStyle: 'medium', timeStyle: 'short' });
+}
 
 export default function CartDeliveryView() {
   const [search, setSearch] = useState('');
@@ -26,7 +30,7 @@ export default function CartDeliveryView() {
         <summary><span className="cart-row__main"><strong>{record.siteAddress}</strong><small>{record.registeredCommunity}</small></span>
           <span className="cart-row__rpc"><strong>{record.rpcNumber}</strong><small>{record.referenceNumber}</small></span>
           <span className={`cart-row__action cart-row__action--${record.action}`}>{CART_ACTION_LABELS[record.action]}</span>
-          <time dateTime={record.recordedAt}>{recordedTime.format(new Date(record.recordedAt))}</time></summary>
+          <time dateTime={record.recordedAt}>{recordedTime(record.recordedAt)}</time></summary>
         <div className="cart-row__details">
           <div><p>Recorded by <strong>{record.recordedBy}</strong></p>
             <a className="text-button" href={record.photoUrl} target="_blank" rel="noreferrer">Open cart photo</a></div>

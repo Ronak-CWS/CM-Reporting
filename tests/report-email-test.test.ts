@@ -50,7 +50,7 @@ describe('manual blocked-call email', () => {
     expect(smtp.send).not.toHaveBeenCalled();
     fixture.database.prepare(`INSERT INTO cart_deliveries (id,action,bin_action,registered_community,site_address,rpc_number,recorded_at,
       recorded_by,photo_storage_key,photo_name,photo_type,photo_size,request_hash)
-      VALUES ('cart','delivered','replaced','Anzac','Test address','000314','2026-11-10T06:55:00.000Z','Driver',?,'cart.png','image/png',1000,'fixture')`).run(fixture.keys[0]);
+      VALUES ('cart','delivered','replaced','Anzac','Test address','000314','2026-11-10T05:55:00.000Z','Driver',?,'cart.png','image/png',1000,'fixture')`).run(fixture.keys[0]);
     const params = { startDate: '2026-11-08', endDate: '2026-11-09' };
     const preview = await download(new Request('https://cm.test/api/test?format=cart-delivery-xlsx&' + new URLSearchParams(params)));
     expect(preview.headers.get('Content-Disposition')).toContain('cart-deliveries-2026-11-08_to_2026-11-09.xlsx');
@@ -87,7 +87,8 @@ describe('manual blocked-call email', () => {
     await workbook.xlsx.load(message.attachments[1].content);
     expect(workbook.getWorksheet('Details and photos')?.getImages()).toHaveLength(2);
     expect(workbook.getWorksheet('Summary')?.getCell('A3').text).toContain('2026-11-09. 1 calls. 2 photos.');
-    expect(await (await GET(request('GET'))).json()).toMatchObject({ automatic: { enabled: false, to: ['automatic@example.invalid'], cc: [], formats: ['pdf'] } });
+    vi.stubEnv('BLOCKED_CALL_EMAIL_TIME', '12:20');
+    expect(await (await GET(request('GET'))).json()).toMatchObject({ sendAt: '12:20', automatic: { enabled: false, to: ['automatic@example.invalid'], cc: [], formats: ['pdf'] } });
   });
 
   it('previews and emails all three files for the inclusive Edmonton range', async () => {

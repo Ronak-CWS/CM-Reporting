@@ -1,6 +1,6 @@
 # Email reporting
 
-Send blocked-call PDFs, blocked-call Excel workbooks and Exhibit 7 complaint workbooks in any combination. The daily schedule defaults to **5:00 PM America/Edmonton**, including daylight-saving changes. Individual complaint submission notifications still follow `REPORT_EMAIL_ENABLED`.
+Send blocked-call PDFs, blocked-call Excel workbooks and Exhibit 7 complaint workbooks in any combination. The daily schedule defaults to **5:00 p.m. Alberta Time**. Alberta keeps UTC−6 year-round as of November 1, 2026. Individual complaint submission notifications still follow `REPORT_EMAIL_ENABLED`. [Government of Alberta time guidance](https://www.alberta.ca/albertas-new-time-system-abt)
 
 ## Configure CWS WEB01
 

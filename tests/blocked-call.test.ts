@@ -98,9 +98,12 @@ describe('blocked call options and input', () => {
     expect(report.issueDescription).toContain('ABC-123, XYZ 789, THIRD-1');
   });
 
-  it('handles daylight and standard Mountain time', () => {
+  it('preserves historical Alberta offsets and keeps UTC−6 through winter after the 2026 change', () => {
     expect(edmontonTimestamp(new Date('2026-01-02T01:30:00Z'))).toBe('2026-01-01T18:30:00-07:00');
     expect(edmontonTimestamp(new Date('2026-07-02T01:30:00Z'))).toBe('2026-07-01T19:30:00-06:00');
+    expect(edmontonTimestamp(new Date('2026-11-01T07:59:59Z'))).toBe('2026-11-01T01:59:59-06:00');
+    expect(edmontonTimestamp(new Date('2026-11-01T08:00:00Z'))).toBe('2026-11-01T02:00:00-06:00');
+    expect(edmontonTimestamp(new Date('2027-01-01T06:00:00Z'))).toBe('2027-01-01T00:00:00-06:00');
   });
 });
 

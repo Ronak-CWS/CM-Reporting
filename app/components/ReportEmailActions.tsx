@@ -58,7 +58,7 @@ function AutomaticDelivery({ initial, sendAt, endpoint }: { initial: Automatic; 
   return <section className="report-email-actions__automatic" aria-labelledby="automatic-email-title">
     <div className="report-email-actions__header">
       <div><h3 id="automatic-email-title">Automatic daily email</h3>
-        <p className="report-email-actions__intro">Sends every day at {sendAt} Edmonton time.</p></div>
+        <p className="report-email-actions__intro">Sends every day at {sendAt} Alberta Time (UTC−6).</p></div>
       <button type="button" role="switch" aria-checked={saved.enabled} aria-label="Automatic daily email" disabled={saving || (!saved.enabled && (!formats.length || !validPeriod))}
         className={`report-email-actions__switch${saved.enabled ? ' report-email-actions__switch--on' : ''}`}
         onClick={() => void save(!saved.enabled, true)}><span aria-hidden="true" />{saving ? 'Saving...' : saved.enabled ? 'On' : 'Off'}</button>
@@ -173,7 +173,7 @@ export default function ReportEmailActions() {
           <div className="form-field"><label htmlFor="manual-report-day">{range ? 'Start date' : 'Report date'}</label>
             <input id="manual-report-day" type="date" value={startDate} max={settings.today} required disabled={sending}
               onChange={event => { setDay(event.target.value); edited(); }} />
-            <small>{range ? 'Both dates are included, using Edmonton time.' : 'Uses Edmonton time.'}</small></div>
+            <small>{range ? 'Both dates are included, using Alberta time.' : 'Uses Alberta time.'}</small></div>
           {range ? <div className="form-field"><label htmlFor="manual-report-end">End date</label>
             <input id="manual-report-end" type="date" value={endDate} min={startDate || undefined} max={settings.today} required disabled={sending}
               onChange={event => { setEndDate(event.target.value); edited(); }} /></div> : null}

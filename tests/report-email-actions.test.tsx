@@ -6,7 +6,7 @@ import ReportEmailActions from '../app/components/ReportEmailActions';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
-function setup({ enabled = false, fail = false, partial = false } = {}) {
+function setup({ enabled = false, fail = false, partial = false, sendAt = '17:00' } = {}) {
   let automatic = { enabled, to: ['automatic@example.invalid'], cc: [], formats: ['pdf'], periodDays: 1 };
   const fetch = vi.fn(async (input: string, options?: RequestInit) => {
     const body = JSON.parse(String(options?.body || '{}'));
@@ -18,7 +18,7 @@ function setup({ enabled = false, fail = false, partial = false } = {}) {
       ? Response.json({ error: 'Enter valid email addresses.' }, { status: 400 })
       : Response.json({ accepted: partial ? [] : [body.to || 'office@example.invalid'], failed: partial ? [{ recipient: 'office@example.invalid', code: 'ETIMEDOUT' }] : [] });
     return Response.json({ recipients: ['office@example.invalid'], cc: [], senders: ['test-sender@example.invalid', 'alternate@example.invalid'],
-      day: new URL(input, 'https://cm.test').searchParams.get('day') || '2026-11-10', today: '2026-11-10', reportCount: 3, photoCount: 3, complaintCount: 2, cartDeliveryCount: 4, sendAt: '17:00', automatic });
+      day: new URL(input, 'https://cm.test').searchParams.get('day') || '2026-11-10', today: '2026-11-10', reportCount: 3, photoCount: 3, complaintCount: 2, cartDeliveryCount: 4, sendAt, automatic });
   });
   vi.stubGlobal('fetch', fetch);
   render(<ReportEmailActions />);
@@ -62,7 +62,7 @@ describe('manual and automatic report email controls', () => {
   });
 
   it('saves automatic CC and formats without sending email or changing the manual date', async () => {
-    const { fetch, user } = setup();
+    const { fetch, user } = setup({ sendAt: '12:20' });
     await screen.findByLabelText('Report date');
     await user.type(screen.getByLabelText('Automatic CC (optional)'), 'copy@example.invalid');
     await user.click(within(screen.getByRole('group', { name: 'Automatic attachments' })).getByLabelText('Blocked-call Excel'));
@@ -72,7 +72,7 @@ describe('manual and automatic report email controls', () => {
     await waitFor(() => expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true'));
     expect(screen.getByLabelText('Report date')).toHaveProperty('value', '2026-11-10');
     expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
-    expect(screen.getByText(/every day at 17:00 Edmonton/i)).toBeTruthy();
+    expect(screen.getByText('Sends every day at 12:20 Alberta Time (UTC−6).')).toBeTruthy();
     await user.clear(screen.getByLabelText('Automatic To'));
     await user.type(screen.getByLabelText('Automatic To'), 'unfinished');
     await user.click(screen.getByRole('switch'));

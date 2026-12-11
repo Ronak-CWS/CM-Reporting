@@ -27,10 +27,11 @@ function addCart(at: string, rpc: string, action: string | null = 'recovered') {
 }
 
 describe('cart delivery email attachment', () => {
-  it('includes both Edmonton midnight boundaries on spring and autumn clock changes', () => {
+  it('uses both Alberta midnight boundaries through historic clock changes and the permanent offset', () => {
     for (const [day, start, end] of [
+      ['2025-11-02', '2025-11-02T06:00:00.000Z', '2025-11-03T07:00:00.000Z'],
       ['2026-03-08', '2026-03-08T07:00:00.000Z', '2026-03-09T06:00:00.000Z'],
-      ['2026-11-01', '2026-11-01T06:00:00.000Z', '2026-11-02T07:00:00.000Z'],
+      ['2026-11-01', '2026-11-01T06:00:00.000Z', '2026-11-02T06:00:00.000Z'],
     ]) {
       addCart(new Date(Date.parse(start) - 1).toISOString(), 'outside');
       addCart(start, 'first', null);
@@ -63,7 +64,7 @@ describe('cart delivery email attachment', () => {
     await workbook.xlsx.load(message.attachments[0].content);
     const sheet = workbook.getWorksheet('Cart deliveries')!;
     expect(sheet.getCell('A5').text).toBe('CM-CART-000001');
-    expect(sheet.getCell('B5').value).toEqual(new Date('2026-11-09T06:00:00Z'));
+    expect(sheet.getCell('B5').value).toEqual(new Date('2026-11-09T07:00:00Z'));
     expect(sheet.getCell('C5').text).toBe('Bin recovered');
     expect(sheet.getCell('F5').text).toBe('000007');
     expect(sheet.getCell('F6').text).toBe('');

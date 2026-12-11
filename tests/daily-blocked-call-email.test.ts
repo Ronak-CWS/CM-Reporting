@@ -78,14 +78,14 @@ describe('daily blocked-call schedule', () => {
   });
 
   it('queues once at 5 PM, survives restarts, and delivers a PDF from the fixed daily record list', async () => {
-    const before = new Date('2026-11-10T23:59:59Z');
-    const due = new Date('2026-11-11T00:00:00Z');
+    const before = new Date('2026-11-10T22:59:59Z');
+    const due = new Date('2026-11-10T23:00:00Z');
     expect(queueDailyBlockedCalls(fixture.database, before)).toBe(false);
     expect(queueDailyBlockedCalls(fixture.database, due)).toBe(true);
     const other = openEmailOutbox(fixture.directory);
     try { expect(queueDailyBlockedCalls(other, due)).toBe(false); } finally { other.close(); }
     expect(fixture.database.prepare('SELECT count(*) AS n FROM report_email_outbox').get()?.n).toBe(1);
-    anotherReport('2026-11-10T17:30:00-07:00');
+    anotherReport('2026-11-10T17:30:00-06:00');
     fixture.database.prepare('UPDATE report_records SET occurred_at = ? WHERE id = ?').run('2026-11-05T12:00', fixture.id);
     const send = vi.fn().mockResolvedValue(undefined);
     expect(await deliverQueuedEmails(fixture.database, { send, now: () => due.getTime() })).toEqual({ sent: 1, deferred: 0 });
@@ -162,6 +162,14 @@ describe('daily blocked-call schedule', () => {
       VALUES ('old', ?, 'office@example.invalid', 'Old individual message', 'Old', '<old@example.invalid>', 0)`).run(fixture.id);
     queueDailyBlockedCalls(fixture.database, new Date('2026-11-10T18:00:00Z'));
     expect(fixture.database.prepare("SELECT superseded_at FROM report_email_outbox WHERE id = 'old'").get()?.superseded_at).toBeTypeOf('number');
+  });
+
+  it('uses the configured Alberta send minute in winter', () => {
+    vi.stubEnv('BLOCKED_CALL_EMAIL_TIME', '12:20');
+    const due = new Date('2026-12-11T18:20:00Z');
+    expect(queueDailyBlockedCalls(fixture.database, new Date(+due - 1))).toBe(false);
+    expect(queueDailyBlockedCalls(fixture.database, due)).toBe(true);
+    expect(queueDailyBlockedCalls(fixture.database, due)).toBe(false);
   });
 
   it('creates an empty dated report without backfilling prior days and validates schedule time', async () => {

@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import { appPath, basePath } from '../lib/app-path.js';
 import { reportingFetch } from '../lib/reporting-fetch';
+import { albertaTimeZone, edmontonDateKey, edmontonTimestamp } from '../lib/report-time';
 import type { SignedInUser } from '../lib/auth-store';
 import BlockedCallWizard from './components/BlockedCallWizard';
 import LocationAutocomplete from './components/LocationAutocomplete';
@@ -60,38 +61,6 @@ function viewUrl(view: View) {
   return view === 'dashboard' ? home : `${home}?view=${view}`;
 }
 
-function edmontonParts(date = new Date()) {
-  return Object.fromEntries(
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/Edmonton',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    })
-      .formatToParts(date)
-      .filter((part) => part.type !== 'literal')
-      .map((part) => [part.type, part.value]),
-  );
-}
-
-function edmontonDateKey(date = new Date()) {
-  const parts = edmontonParts(date);
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
-
-function edmontonDateTimeLocal() {
-  const parts = edmontonParts();
-  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
-}
-
-function monthStartDateKey() {
-  const parts = edmontonParts();
-  return `${parts.year}-${parts.month}-01`;
-}
-
 function formatDateTime(value: string, includeYear = true) {
   if (!value) return 'Not recorded';
   // Complaint form entries already contain Edmonton wall time, regardless of the viewer's time zone.
@@ -100,7 +69,7 @@ function formatDateTime(value: string, includeYear = true) {
   if (Number.isNaN(date.getTime())) return value.replace('T', ' ');
 
   return new Intl.DateTimeFormat('en-CA', {
-    timeZone: localEntry ? 'UTC' : 'America/Edmonton',
+    timeZone: localEntry ? 'UTC' : albertaTimeZone(date),
     month: 'short',
     day: 'numeric',
     year: includeYear ? 'numeric' : undefined,
@@ -110,12 +79,13 @@ function formatDateTime(value: string, includeYear = true) {
 }
 
 function formatTodayHeading() {
+  const today = new Date();
   return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Edmonton',
+    timeZone: albertaTimeZone(today),
     weekday: 'long',
     month: 'long',
     day: 'numeric',
-  }).format(new Date());
+  }).format(today);
 }
 
 function resolutionTiming(record: ReportRecord) {
@@ -347,7 +317,7 @@ function DashboardView({
           </div>
           <div className="summary-time">
             <strong>5:00 PM</strong>
-            <span>America/Edmonton</span>
+            <span>Alberta Time</span>
           </div>
           <div className="summary-facts">
             <span><strong>{overview.todayRecords}</strong> records today</span>
@@ -540,7 +510,7 @@ export function RegisterView({
 
 function ExportCard({ type, title, description }: { type: 'daily' | 'complaints'; title: string; description: string }) {
   const today = edmontonDateKey();
-  const first = type === 'complaints' ? monthStartDateKey() : today;
+  const first = type === 'complaints' ? `${today.slice(0, 7)}-01` : today;
   const [dates, setDates] = useState<DateFilterValue>({ mode: first === today ? 'day' : 'range', from: first, to: today });
   const error = dateFilterError(dates);
   const params = dateFilterParams(dates);
@@ -702,7 +672,7 @@ function ComplaintFormModal({
             <fieldset disabled={saving}>
               <legend><span className="form-section-number" aria-hidden="true">1</span>Inquiry details</legend>
               <div className="form-grid">
-                <Field label="Date and time of inquiry or complaint" name="occurredAt" required><input id="occurredAt" name="occurredAt" type="datetime-local" defaultValue={edmontonDateTimeLocal()} required /></Field>
+                <Field label="Date and time of inquiry or complaint" name="occurredAt" required><input id="occurredAt" name="occurredAt" type="datetime-local" defaultValue={edmontonTimestamp().slice(0, 16)} required /></Field>
                 <div className="form-field">
                   <LocationAutocomplete id="registeredCommunity" label="Registered community" kind="community"
                     value={community} selected={communitySelected} showRequired disabled={saving} placeholder="Start typing a community"

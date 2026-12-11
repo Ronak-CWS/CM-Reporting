@@ -98,7 +98,7 @@ describe('Geotab blocked calls', () => {
     expect(await syncGeotabBlockedCalls(now, client, download, clear)).toEqual({ created: 1, waiting: 1, failed: 0, dispatchReview: 0 });
     const [first] = await listReportRecords();
     expect(first).toMatchObject({ siteAddress: '123 Test Street', registeredCommunity: 'Test community', status: 'Open',
-      employeeName: 'Example Driver', occurredAt: '2026-12-08T10:12:00-07:00', blockage: { reasonCode: 'obstruction' } });
+      employeeName: 'Example Driver', occurredAt: '2026-12-08T11:12:00-06:00', blockage: { reasonCode: 'obstruction' } });
     expect(first.blockage?.notes).toContain('ASL-051');
     expect(first.photos.map(p => p.fileName)).toEqual(['Road camera.jpg', 'Side camera - extension 3.jpg']);
     expect((await readReportPhoto(first.id, first.photos[0].id))?.object.body).toEqual(jpg);
@@ -205,17 +205,17 @@ describe('nightly blocked-call lifecycle', () => {
     expect((await syncGeotabBlockedCalls(now, fixture.client, fixture.download, uncertain)).created).toBe(0);
     expect(blockedCallCutoffs(new Date('2026-03-09T05:59:59Z'))).toEqual({ retainFrom:'2026-03-02', openFrom:'2026-03-02' });
     expect(blockedCallCutoffs(new Date('2026-03-09T06:00:00Z')).openFrom).toBe('2026-03-09');
-    expect(blockedCallCutoffs(new Date('2026-11-02T06:59:59Z')).openFrom).toBe('2026-10-26');
-    expect(blockedCallCutoffs(new Date('2026-11-02T07:00:00Z'))).toEqual({ retainFrom:'2026-10-27', openFrom:'2026-11-02' });
+    expect(blockedCallCutoffs(new Date('2026-11-02T05:59:59Z')).openFrom).toBe('2026-10-26');
+    expect(blockedCallCutoffs(new Date('2026-11-02T06:00:00Z'))).toEqual({ retainFrom:'2026-10-27', openFrom:'2026-11-02' });
     expect(blockedCallCutoffs(new Date('2027-01-01T12:00:00Z')).openFrom).toBe('2026-12-28');
   });
 
   it('closes once at Monday midnight independently of Geotab, and retries a failed rollover', async () => {
     const { sqlite: db } = getLocalStorage();
-    seed('previous','2026-12-13T23:59:59-07:00');
-    seed('new-week','2026-12-14T00:00:00-07:00');
+    seed('previous','2026-12-13T23:59:59-06:00');
+    seed('new-week','2026-12-14T00:00:00-06:00');
     seed('other','2026-12-12','Blocked call','complaint');
-    const monday = new Date('2026-12-14T07:00:00Z');
+    const monday = new Date('2026-12-14T06:00:00Z');
     expect(closePreviousWeeks(db, new Date(+monday - 1))).toBe(0);
     db.exec("CREATE TEMP TRIGGER stop_close BEFORE UPDATE ON report_records BEGIN SELECT RAISE(ABORT,'test failure'); END");
     expect(() => closePreviousWeeks(db, monday)).toThrow('test failure');
@@ -270,8 +270,9 @@ describe('nightly blocked-call lifecycle', () => {
   it('runs once after the configured wall time, including after a restart, and ages records during an outage', async () => {
     vi.stubEnv('CM_BLOCKED_CALL_NIGHTLY_TIME','01:00');
     const sync = vi.fn(async () => ({ created:0, waiting:0, failed:0, dispatchReview:0 }));
-    expect(await runNightlyIfDue(new Date('2026-12-09T07:59:00Z'), sync)).toBeUndefined();
-    const results = await Promise.all([runNightlyIfDue(now,sync), runNightlyIfDue(now,sync)]);
+    const due = new Date('2026-12-09T07:00:00Z');
+    expect(await runNightlyIfDue(new Date(+due - 1), sync)).toBeUndefined();
+    const results = await Promise.all([runNightlyIfDue(due,sync), runNightlyIfDue(due,sync)]);
     expect(results.filter(Boolean)).toHaveLength(1);
     expect(await runNightlyIfDue(now,sync)).toBeUndefined();
     expect(sync).toHaveBeenCalledOnce();

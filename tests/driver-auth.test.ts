@@ -131,7 +131,7 @@ describe('driver password sessions', () => {
 
   it('uses a persistent private driver cookie that survives restarts and rotates on login', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-12-01T19:00:00Z'));
+    vi.setSystemTime(new Date('2026-12-01T18:00:00Z'));
     const result = await login();
     for (const attribute of ['Path=/cm-reporting', 'HttpOnly', 'Secure', 'SameSite=lax', 'Max-Age=43200']) {
       expect(result.response.headers.get('set-cookie')).toContain(attribute);
@@ -150,7 +150,7 @@ describe('driver password sessions', () => {
 
   it('returns to the selected cart link and enforces the Edmonton midnight cutoff on both apps', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-12-02T06:59:58Z'));
+    vi.setSystemTime(new Date('2026-12-02T05:59:58Z'));
     const cart = '/cart-delivery';
     const redirected = proxy(new NextRequest(base + cart));
     expect(redirected.headers.get('location')).toBe(base + '/blocked-call/login?returnTo=%2Fcart-delivery');
@@ -172,7 +172,8 @@ describe('driver password sessions', () => {
       expect(proxy(new NextRequest(base + pathname, { headers: { cookie } })).status).toBe(303);
     }
     expect(driverSessionLifetime(new Date('2026-03-08T07:00:00Z'))).toBe(23 * 3600);
-    expect(driverSessionLifetime(new Date('2026-11-01T06:00:00Z'))).toBe(25 * 3600);
+    expect(driverSessionLifetime(new Date('2025-11-02T06:00:00Z'))).toBe(25 * 3600);
+    expect(driverSessionLifetime(new Date('2026-11-01T06:00:00Z'))).toBe(24 * 3600);
   });
 
   it('works independently of Microsoft configuration and the temporary guest window', async () => {

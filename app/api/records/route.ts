@@ -80,7 +80,6 @@ function parseCreateInput(payload: unknown): CreateReportRecordInput {
 
   const commonRequired = [
     ['Date and time', input.occurredAt],
-    ['Registered community', input.registeredCommunity],
     ['Category', input.category],
     ['Employee name', input.employeeName],
     ['Description', input.issueDescription],
@@ -106,7 +105,7 @@ function parseCreateInput(payload: unknown): CreateReportRecordInput {
   if (input.recordType === 'complaint') {
     const categoryError = complaintCategoryError(input.category, input.categoryOtherReason);
     if (categoryError) throw new InputError(categoryError);
-    input.registeredCommunity = registeredComplaintCommunity(input.registeredCommunity);
+    input.registeredCommunity = registeredComplaintCommunity(input.registeredCommunity, input.customerAddress);
     input.region = submissionRegion(body.region, input.registeredCommunity);
   }
 

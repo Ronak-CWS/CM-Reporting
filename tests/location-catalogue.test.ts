@@ -23,6 +23,20 @@ describe('approved location catalogue', () => {
     expect(book.search('address', '99', 'Fort McMurray', 'Southern Alberta').options).toEqual([]);
     expect(book.searchLocations('99 Main St, Fort McMurray, AB, Canada', 'pickup', 'Southern Alberta').options).toEqual([]);
   });
+  it('distinguishes the same street in two communities and identifies a registered municipality in a full address', () => {
+    const book = createLocationCatalogue([
+      { community: 'Fort McMurray', address: '1 Main Street', street: 'Main Street' },
+      { community: 'Brooks', address: '1 Main Street', street: 'Main Street' },
+      { community: 'Brooks', address: '20 Main Street', street: 'Main Street' },
+    ]);
+    expect(book.searchLocations('Main Street', 'street').options.map(row => [row.address, row.community]))
+      .toEqual([['Main Street', 'Brooks'], ['Main Street', 'Fort McMurray']]);
+    expect(book.searchLocations('20 main', 'street').options[0].address).toBe('20 Main Street');
+    expect(book.communityFromAddress('2 New Road, Unit 3, Fort Mac, AB T9H 4H6, Canada')).toBe('Fort McMurray');
+    expect(book.communityFromAddress('2 New Road, Brooks')).toBe('Brooks');
+    expect(book.communityFromAddress('Brooks Street')).toBeNull();
+    expect(book.communityFromAddress('2 Brooks Street, Unit 3')).toBeNull();
+  });
   it('filters addresses and streets to the selected community and searches all words', () => {
     expect(catalogue.search('community', 'test').options).toEqual(['Test community']);
     expect(catalogue.search('address', 'street 123', 'test community').options).toEqual(['123 Test Street']);

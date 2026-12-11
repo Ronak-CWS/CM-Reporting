@@ -8,7 +8,7 @@ import { createLocationCatalogue, type LocationKind } from '../lib/location-cata
 import locations from './fixtures/service-locations.json';
 
 vi.mock('next/image', () => ({ default: () => null }));
-const catalogue = createLocationCatalogue(locations);
+const catalogue = createLocationCatalogue([...locations, { community: 'Fort McMurray', address: '123 Test Street', street: 'Test Street' }]);
 let submitted: Record<string, unknown>[];
 let patches: { id: string; expectedUpdatedAt: string; changes: Record<string, string> }[];
 let failNextEdit: boolean;
@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, 'https://cm.test');
     if (url.pathname.endsWith('/api/locations')) {
+      if (url.searchParams.get('kind') === 'location') return Response.json(catalogue.searchLocations(url.searchParams.get('q') || ''));
       return Response.json(catalogue.search(url.searchParams.get('kind') as LocationKind, url.searchParams.get('q') || '', url.searchParams.get('community') || ''));
     }
     if (init?.method === 'PATCH') {
@@ -49,83 +50,56 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-async function openForm(selectRegion = true) {
+async function openForm() {
   render(<ReportingApp user={{ tenantId: '11111111-2222-3333-4444-555555555555', objectId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', name: 'Test Staff', username: 'staff@example.invalid' }} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Log complaint' }));
-  if (selectRegion) await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Southern Alberta');
   return user;
 }
 function fillRequiredDetails() {
   for (const [label, value] of [
     ['Employee title', 'Dispatcher'],
-    ['Address', '456 Example Avenue'],
     ['Description of inquiry or complaint', 'Details of the complaint.'],
   ]) fireEvent.change(screen.getByLabelText(new RegExp(`^${label}`)), { target: { value } });
   fireEvent.change(screen.getByLabelText(/^Contact medium/), { target: { value: 'Phone call' } });
   fireEvent.change(screen.getByLabelText(/^Inquiry or complaint category/), { target: { value: 'Service quality' } });
 }
-async function selectCommunity(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByRole('combobox', { name: 'Registered community' }), 'Tes');
-  await user.click(await screen.findByRole('option', { name: 'Test community' }));
+async function selectAddress(user: ReturnType<typeof userEvent.setup>, address = '456 Test Avenue', community = 'Test community') {
+  const field = screen.getByRole('combobox', { name: 'Address' });
+  await user.clear(field);
+  await user.type(field, address);
+  await user.click(await screen.findByRole('option', { name: address + ', ' + community }));
 }
 
-describe('complaint community selection', () => {
-  it('requires a region and clears the selected community and address after a region change', async () => {
-    const user = await openForm(false);
-    const region = screen.getByRole('combobox', { name: 'Region' });
-    const community = screen.getByRole('combobox', { name: 'Registered community' });
-    expect(region).toHaveProperty('required', true);
-    expect(region).toHaveProperty('value', '');
-    expect(community).toHaveProperty('disabled', true);
-    await user.selectOptions(region, 'Southern Alberta');
-    await selectCommunity(user);
-    const address = screen.getByLabelText(/^Address/);
-    await user.type(address, '123');
-    await user.click(await screen.findByRole('option', { name: '123 Test Street' }));
-    await user.selectOptions(region, 'Wood Buffalo');
-    expect(community).toHaveProperty('value', '');
-    expect(address).toHaveProperty('value', '');
-  });
-
-  it('suggests addresses from the selected community and submits the chosen address', async () => {
+describe('complaint address selection', () => {
+  it('can submit a southern address or a northern address with the same street name from the same form', async () => {
     const user = await openForm();
+    expect(screen.queryByRole('combobox', { name: 'Region' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Registered community' })).toBeNull();
     fillRequiredDetails();
-    await selectCommunity(user);
-    const address = screen.getByRole('combobox', { name: 'Address' });
-    await user.clear(address);
-    await user.type(address, '123');
-    await user.click(await screen.findByRole('option', { name: '123 Test Street' }));
+    await selectAddress(user, '123 Test Street', 'Test community');
+    expect(screen.getByText('Test community · Southern Alberta')).toBeTruthy();
+    await selectAddress(user, '123 Test Street', 'Fort McMurray');
+    expect(screen.getByText('Fort McMurray · Wood Buffalo')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Save complaint' }));
     await waitFor(() => expect(submitted).toHaveLength(1));
-    expect(submitted[0]).toMatchObject({ region: 'Southern Alberta', registeredCommunity: 'Test community', customerAddress: '123 Test Street' });
+    expect(submitted[0]).toMatchObject({ registeredCommunity: 'Fort McMurray', customerAddress: '123 Test Street' });
   });
-  it('clears a selected service address when its community changes', async () => {
-    const user = await openForm();
-    await selectCommunity(user);
-    const address = screen.getByRole('combobox', { name: 'Address' });
-    await user.type(address, '123');
-    await user.click(await screen.findByRole('option', { name: '123 Test Street' }));
-    await user.clear(screen.getByRole('combobox', { name: 'Registered community' }));
-    expect(address).toHaveProperty('value', '');
-  });
-  it('requires choosing a suggestion and invalidates an edited selection', async () => {
+  it('discards the previous selection when an address is edited and accepts an unlisted address with a community', async () => {
     const user = await openForm();
     fillRequiredDetails();
-    const community = screen.getByRole('combobox', { name: 'Registered community' });
-    await user.type(community, 'Test community');
-    await screen.findByRole('option', { name: 'Test community' });
+    await selectAddress(user);
+    const field = screen.getByRole('combobox', { name: 'Address' });
+    await user.clear(field);
+    await user.type(field, '77 Unlisted Road');
     await user.keyboard('{Escape}');
-    expect(screen.getByRole('dialog', { name: 'Log an inquiry or complaint' })).toBeDefined();
-    expect(screen.queryByRole('listbox', { name: 'Registered community options' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save complaint' }));
-    expect(screen.getByRole('alert').textContent).toContain('Choose a registered community');
+    expect(screen.getByRole('alert').textContent).toContain('registered community');
     expect(submitted).toHaveLength(0);
-    await user.click(community);
-    await user.click(await screen.findByRole('option', { name: 'Test community' }));
-    await user.type(community, 'x');
+    await user.type(field, ', Fort McMurray');
     await user.click(screen.getByRole('button', { name: 'Save complaint' }));
-    expect(submitted).toHaveLength(0);
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]).toMatchObject({ registeredCommunity: '', customerAddress: '77 Unlisted Road, Fort McMurray' });
   });
   it('prefills the signed-in employee name and submits it with the selected community', async () => {
     const user = await openForm();
@@ -133,22 +107,39 @@ describe('complaint community selection', () => {
     expect(screen.getByLabelText(/^Customer name/)).toHaveProperty('required', false);
     expect(screen.getByLabelText(/^Address/)).toHaveProperty('required', true);
     fillRequiredDetails();
-    await selectCommunity(user);
+    await selectAddress(user);
     await user.click(screen.getByRole('button', { name: 'Save complaint' }));
     await waitFor(() => expect(submitted).toHaveLength(1));
-    expect(submitted[0]).toMatchObject({ registeredCommunity: 'Test community', recordType: 'complaint', employeeName: 'Test Staff', customerName: '', customerAddress: '456 Example Avenue', customerContactInformation: '' });
+    expect(submitted[0]).toMatchObject({ registeredCommunity: 'Test community', recordType: 'complaint', employeeName: 'Test Staff', customerName: '', customerAddress: '456 Test Avenue', customerContactInformation: '' });
     expect(screen.queryByRole('dialog', { name: 'Log an inquiry or complaint' })).toBeNull();
   });
 });
 
 describe('editing saved complaints', () => {
+  it('moves the community and address together when a service address in another region is selected', async () => {
+    const user = await openForm();
+    fillRequiredDetails();
+    await selectAddress(user);
+    await user.click(screen.getByRole('button', { name: 'Save complaint' }));
+    const row = await screen.findByRole('button', { name: /^CM-CMP-TEST/ });
+    await user.click(within(row).getByText('456 Test Avenue'));
+    const detail = within(screen.getByRole('dialog'));
+    const field = detail.getByRole('combobox', { name: 'Customer address' });
+    await user.clear(field);
+    await user.type(field, '123 Test');
+    await user.click(await detail.findByRole('option', { name: '123 Test Street, Fort McMurray' }));
+    await user.click(detail.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0].changes).toMatchObject({ registeredCommunity: 'Fort McMurray', customerAddress: '123 Test Street' });
+  });
+
   it('opens the clicked register field, retains a failed edit for retry, and displays it again on reopening', async () => {
     const user = await openForm();
     fillRequiredDetails();
-    await selectCommunity(user);
+    await selectAddress(user);
     await user.click(screen.getByRole('button', { name: 'Save complaint' }));
     const row = await screen.findByRole('button', { name: /^CM-CMP-TEST/ });
-    await user.click(within(row).getByText('456 Example Avenue'));
+    await user.click(within(row).getByText('456 Test Avenue'));
     const detail = within(screen.getByRole('dialog'));
     const address = detail.getByRole('combobox', { name: 'Customer address' });
     expect(document.activeElement).toBe(address);
@@ -182,7 +173,7 @@ describe('complaint Other explanation', () => {
   it('requires an explanation and submits its trimmed value', async () => {
     const user = await openForm();
     fillRequiredDetails();
-    await selectCommunity(user);
+    await selectAddress(user);
     await user.selectOptions(screen.getByLabelText(/^Inquiry or complaint category/), 'Other');
     const reason = screen.getByLabelText(/^Explain the other reason/) as HTMLTextAreaElement;
     expect(reason.required).toBe(true);
@@ -204,7 +195,7 @@ describe('complaint Other explanation', () => {
   it('clears the explanation when switching away from Other', async () => {
     const user = await openForm();
     fillRequiredDetails();
-    await selectCommunity(user);
+    await selectAddress(user);
     const category = screen.getByLabelText(/^Inquiry or complaint category/);
     await user.selectOptions(category, 'Other');
     fireEvent.change(screen.getByLabelText(/^Explain the other reason/), { target: { value: 'Not applicable anymore' } });

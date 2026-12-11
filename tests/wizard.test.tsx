@@ -28,13 +28,9 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 async function reachPhotos(scope: 'pickup' | 'street' = 'pickup') {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: scope === 'pickup' ? /A pickup location/ : /A street \/ street block/ }));
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Southern Alberta');
-  await user.clear(screen.getByLabelText('Community'));
-  await user.type(screen.getByLabelText('Community'), 'Test community');
-  await user.click(await screen.findByRole('option', { name: 'Test community' }));
   const address = scope === 'pickup' ? '123 Test Street' : 'Test Street';
-  await user.type(screen.getByLabelText(scope === 'pickup' ? 'Pickup address or site' : 'Street name'), address);
-  await user.click(await screen.findByRole('option', { name: address }));
+  await user.type(screen.getByRole('combobox', { name: 'Find an address' }), address);
+  await user.click(await screen.findByRole('option', { name: address + ', Test community' }));
   await user.click(screen.getByRole('button', { name: /Continue/ }));
   await user.click(screen.getByRole('button', { name: scope === 'pickup' ? 'Obstruction' : 'Bin not out' }));
   if (scope === 'pickup') await user.type(screen.getByLabelText('Vehicle plate 1 (optional)'), 'ABC123');
@@ -67,48 +63,43 @@ describe('simple driver flow', () => {
     render(<BlockedCallWizard reporterName="" driverMode onClose={vi.fn()} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: scope === 'pickup' ? /A pickup location/ : /A street \/ street block/ }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Southern Alberta');
-    const search = screen.getByLabelText('Find an address');
-    expect(search).toHaveProperty('required', false);
+    expect(screen.queryByRole('combobox', { name: 'Region' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Community' })).toBeNull();
+    const search = screen.getByRole('combobox', { name: 'Find an address' });
+    expect(search).toHaveProperty('required', true);
     await user.type(search, '123 test');
     const option = await screen.findByRole('option', { name: '123 Test Street, Test community' });
     expect(option.textContent).toContain('123 Test Street');
     expect(option.textContent).toContain('Test community');
     await user.keyboard('{ArrowDown}{Enter}');
-    expect(screen.getByLabelText('Community')).toHaveProperty('value', 'Test community');
-    expect(screen.getByLabelText(scope === 'pickup' ? 'Pickup address or site' : 'Street name')).toHaveProperty('value', scope === 'pickup' ? '123 Test Street' : 'Test Street');
+    expect(search).toHaveProperty('value', '123 Test Street');
+    expect(screen.getByText(scope === 'pickup' ? 'Test community · Southern Alberta' : 'Test Street · Test community · Southern Alberta')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /Continue/ }));
     expect(screen.getByRole('heading', { name: 'What is blocking access?' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /Back/ }));
-    expect(screen.getByLabelText('Find an address')).toHaveProperty('value', '123 Test Street');
-    await user.type(screen.getByLabelText('Find an address'), 'x');
-    expect(screen.getByLabelText('Community')).toHaveProperty('value', '');
-    expect(screen.getByLabelText(scope === 'pickup' ? 'Pickup address or site' : 'Street name')).toHaveProperty('value', '');
+    expect(screen.getByRole('combobox', { name: 'Find an address' })).toHaveProperty('value', '123 Test Street');
+    await user.type(screen.getByRole('combobox', { name: 'Find an address' }), 'x');
+    expect(screen.queryByText(/Test community · Southern Alberta/)).toBeNull();
     await user.click(screen.getByRole('button', { name: /Continue/ }));
     expect(screen.getByRole('heading', { name: 'Where is the blockage?' })).toBeTruthy();
-    expect((screen.getByLabelText('Community') as HTMLInputElement).validity.valueMissing).toBe(true);
-    expect(screen.getByLabelText(scope === 'pickup' ? 'Pickup address or site' : 'Street name')).toHaveProperty('disabled', true);
+    expect(screen.getByRole('alert').textContent).toContain('from the list');
   });
 
-  it('allows switching from address search to community-first selection', async () => {
+  it('updates the derived community when a different service address is chosen', async () => {
     render(<BlockedCallWizard reporterName="" driverMode onClose={vi.fn()} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /A pickup location/ }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Southern Alberta');
-    await user.type(screen.getByLabelText('Find an address'), '123 test');
+    const address = screen.getByRole('combobox', { name: 'Find an address' });
+    await user.type(address, '123 test');
     await user.click(await screen.findByRole('option', { name: '123 Test Street, Test community' }));
-    await user.clear(screen.getByLabelText('Community'));
-    await user.type(screen.getByLabelText('Community'), 'Second');
-    await user.click(await screen.findByRole('option', { name: 'Second community' }));
-    expect(screen.getByLabelText('Find an address')).toHaveProperty('value', '');
-    expect(screen.getByLabelText('Pickup address or site')).toHaveProperty('value', '');
-    await user.type(screen.getByLabelText('Pickup address or site'), '789');
-    await user.click(await screen.findByRole('option', { name: '789 Other Road' }));
-    await user.click(screen.getByRole('button', { name: /Continue/ }));
-    expect(screen.getByRole('heading', { name: 'What is blocking access?' })).toBeTruthy();
+    await user.clear(address);
+    await user.type(address, '789');
+    await user.click(await screen.findByRole('option', { name: '789 Other Road, Second community' }));
+    expect(screen.getByText('Second community · Southern Alberta')).toBeTruthy();
+    expect(screen.queryByText('Test community · Southern Alberta')).toBeNull();
   });
 
-  it('allows a blank Oops! tag reason and includes optional details in review and submission', async () => {
+  it('submits pickup details and the selected photo to the driver endpoint', async () => {
     const save = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ receipt: { id: 'saved', referenceNumber: 'CM-DAY-TEST', siteAddress: '123 Test Street', registeredCommunity: 'Test community', photoCount: 1 } }) });
     vi.stubGlobal('fetch', (url: string, options: unknown) => url.startsWith('/api/locations') ? Promise.resolve(locationResponse(url)) : save(url, options));
     render(<BlockedCallWizard reporterName="" driverMode onClose={vi.fn()} />);
@@ -180,7 +171,7 @@ describe('simple driver flow', () => {
     await user.type(screen.getByLabelText('Anything else?'), 'Office notified');
     await user.type(screen.getByLabelText('Route number'), 'R12');
     await user.click(screen.getByRole('button', { name: 'Go to location step' }));
-    expect(screen.getByLabelText('Street name')).toHaveProperty('value', 'Test Street');
+    expect(screen.getByRole('combobox', { name: 'Find an address' })).toHaveProperty('value', 'Test Street');
     await user.click(screen.getByRole('button', { name: 'Return to review' }));
     expect(screen.getByText('1 attached')).toBeTruthy();
     expect(screen.getByLabelText('Service')).toHaveProperty('value', 'Recycling');
@@ -205,8 +196,8 @@ describe('simple driver flow', () => {
     await user.click(screen.getByRole('button', { name: /A street \/ street block/ }));
     await user.click(screen.getByRole('button', { name: 'Go to review step' }));
     expect(screen.getByRole('alert').textContent).toContain('Choose a street');
-    await user.type(screen.getByLabelText('Street name'), 'Test Street');
-    await user.click(await screen.findByRole('option', { name: 'Test Street' }));
+    await user.type(screen.getByRole('combobox', { name: 'Find an address' }), 'Test Street');
+    await user.click(await screen.findByRole('option', { name: 'Test Street, Test community' }));
     await user.click(screen.getByRole('button', { name: 'Return to review' }));
     expect(screen.getByRole('heading', { name: 'What is blocking access?' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Bin not out' }));
@@ -239,7 +230,7 @@ describe('simple driver flow', () => {
     await user.click(screen.getByRole('button', { name: /Back/ }));
     expect(screen.getByText('Obstruction')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /Back/ }));
-    expect((screen.getByLabelText('Pickup address or site') as HTMLInputElement).value).toBe('123 Test Street');
+    expect((screen.getByRole('combobox', { name: 'Find an address' }) as HTMLInputElement).value).toBe('123 Test Street');
     expect(screen.queryByLabelText('Status')).toBeNull();
   });
 
@@ -290,24 +281,17 @@ describe('simple driver flow', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('requires a selected location and clears the address when the community changes', async () => {
-    render(<BlockedCallWizard reporterName="Test Driver" onClose={vi.fn()} onSaved={vi.fn()} />);
+  it('requires a listed service address even when the typed text matches exactly', async () => {
+    render(<BlockedCallWizard reporterName="" driverMode onClose={vi.fn()} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /A pickup location/ }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Southern Alberta');
-    await user.type(screen.getByLabelText('Community'), 'Test community');
-    await user.click(screen.getByRole('button', { name: /Continue/ }));
-    expect(screen.getByRole('alert').textContent).toContain('Choose a community');
-    await user.click(screen.getByLabelText('Community'));
-    await user.click(await screen.findByRole('option', { name: 'Test community' }));
-    await user.type(screen.getByLabelText('Pickup address or site'), '123 Test Street');
+    await user.type(screen.getByRole('combobox', { name: 'Find an address' }), '123 Test Street');
     await user.click(screen.getByRole('button', { name: /Continue/ }));
     expect(screen.getByRole('alert').textContent).toContain('Choose a pickup address');
-    await user.click(screen.getByLabelText('Pickup address or site'));
-    await user.click(await screen.findByRole('option', { name: '123 Test Street' }));
-    await user.clear(screen.getByLabelText('Community'));
-    expect(screen.getByLabelText('Pickup address or site')).toHaveProperty('value', '');
-    expect(screen.getByLabelText('Pickup address or site')).toHaveProperty('disabled', true);
+    await user.click(screen.getByRole('combobox', { name: 'Find an address' }));
+    await user.click(await screen.findByRole('option', { name: '123 Test Street, Test community' }));
+    await user.click(screen.getByRole('button', { name: /Continue/ }));
+    expect(screen.getByRole('heading', { name: 'What is blocking access?' })).toBeTruthy();
   });
 
   it('validates distinct optional obstruction plates and keeps additional plates on review', async () => {

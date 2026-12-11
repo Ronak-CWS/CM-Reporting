@@ -10,9 +10,8 @@ import type { BlockageScope, ReportRecord } from '../../lib/report-types';
 import ReportPhotoPreview from './ReportPhotoPreview';
 import PhotoCapture, { type PhotoCaptureHandle } from './PhotoCapture';
 import AppIcon from './AppIcon';
-import { RegionSelect } from './ReportingRegion';
-import type { ReportRegion } from '../../lib/report-regions';
-import LocationAutocomplete from './LocationAutocomplete';
+import { communityRegion } from '../../lib/report-regions';
+import { ServiceAddressField, type ServiceAddressInput } from './LocationAutocomplete';
 import { normalizedVehiclePlates, vehiclePlateError } from '../../lib/vehicle-plates';
 import './blocked-call-wizard.css';
 
@@ -26,13 +25,7 @@ export default function BlockedCallWizard({
   const [step, setStep] = useState(0);
   const [furthestStep, setFurthestStep] = useState(0);
   const [scope, setScope] = useState<BlockageScope | null>(null);
-  const [region, setRegion] = useState<ReportRegion | ''>('');
-  const [community, setCommunity] = useState('');
-  const [location, setLocation] = useState('');
-  const [communitySelected, setCommunitySelected] = useState(false);
-  const [locationSelected, setLocationSelected] = useState(false);
-  const [addressSearch, setAddressSearch] = useState('');
-  const [addressSearchSelected, setAddressSearchSelected] = useState(false);
+  const [address, setAddress] = useState<ServiceAddressInput>('');
   const [streetFrom, setStreetFrom] = useState('');
   const [streetTo, setStreetTo] = useState('');
   const [reasonCode, setReasonCode] = useState('');
@@ -53,6 +46,9 @@ export default function BlockedCallWizard({
   const uploadRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<PhotoCaptureHandle>(null);
   const isStreet = scope === 'street';
+  const selectedAddress = typeof address === 'string' ? null : address;
+  const community = selectedAddress?.community ?? '';
+  const location = (isStreet ? selectedAddress?.street : selectedAddress?.address) ?? '';
   const reason = scope ? findBlockedReason(scope, reasonCode) : undefined;
   const reasonLabel = [reason?.label, reasonCode === 'oops_tag' ? oopsTagReason.trim() : ''].filter(Boolean).join(': ');
   const shownReasons = scope ? reasonsForScope(scope) : [];
@@ -113,9 +109,7 @@ export default function BlockedCallWizard({
     if (scope !== nextScope) {
       setReasonCode('');
       setOopsTagReason('');
-      setVehiclePlates(['']); setLocation(''); setStreetFrom(''); setStreetTo('');
-      setLocationSelected(false);
-      setAddressSearch(''); setAddressSearchSelected(false);
+      setVehiclePlates(['']); setAddress(''); setStreetFrom(''); setStreetTo('');
     }
     setScope(nextScope);
     showStep(1);
@@ -149,9 +143,7 @@ export default function BlockedCallWizard({
 
   function stepError(index: number) {
     if (index === 0 && !scope) return 'Choose what is blocked.';
-    if (index === 1 && !region) return 'Choose a region.';
-    if (index === 1 && !communitySelected) return 'Choose a community from the list.';
-    if (index === 1 && !locationSelected) return isStreet ? 'Choose a street from the list.' : 'Choose a pickup address from the list.';
+    if (index === 1 && !selectedAddress) return isStreet ? 'Choose a street or service address from the list.' : 'Choose a pickup address from the list.';
     if (index === 2 && !reason) return 'Choose a reason.';
     if (index === 2 && reason) return vehiclePlateError(reason, vehiclePlates);
     if (index === 3) return photoSelectionError(photos.map((photo) => photo.file));
@@ -165,7 +157,7 @@ export default function BlockedCallWizard({
     if (step < 4) { goTo(furthestStep === 4 ? 4 : step + 1); return; }
     if (!driverMode && !employeeName.trim()) { setError('Sign in again so your name can be added to this report.'); return; }
     const payload = {
-      recordType: 'daily', category: 'Blocked call', scope, region,
+      recordType: 'daily', category: 'Blocked call', scope,
       registeredCommunity: community.trim(), siteAddress: location.trim(),
       reasonCode, streetFrom: streetFrom.trim(), streetTo: streetTo.trim(),
       oopsTagReason: reasonCode === 'oops_tag' ? oopsTagReason.trim() : '',
@@ -200,13 +192,11 @@ export default function BlockedCallWizard({
   }
 
   function startAnother() {
-    setRegion(''); setCommunity(''); setCommunitySelected(false); setAddressSearch(''); setAddressSearchSelected(false);
-    setScope(null); setLocation(''); setStreetFrom(''); setStreetTo(''); setReasonCode('');
+    setAddress(''); setScope(null); setStreetFrom(''); setStreetTo(''); setReasonCode('');
     setVehiclePlates(['']);
     setOopsTagReason('');
     setNotes(''); setPhotos([]); setError(''); setSavedRecord(null); setConfirmExit(false);
     submissionRef.current = null;
-    setLocationSelected(false);
     setFurthestStep(0);
     showStep(0);
   }
@@ -259,7 +249,7 @@ export default function BlockedCallWizard({
                 <h1 ref={headingRef} tabIndex={-1}>{TITLES[step]}</h1>
                 <p>{[
                   'Choose the area you could not service.',
-                  isStreet ? 'Find an address, or choose a community and street.' : 'Find an address, or choose a community and pickup address.',
+                  isStreet ? 'Select the street or an address on the blocked section.' : 'Select the pickup address.',
                   'Tap the reason that fits best.',
                   'Show the blockage. One photo is required.',
                   driverMode ? 'Check the details before submitting.' : 'Check the details. Your name is filled in from your account.',
@@ -285,29 +275,8 @@ export default function BlockedCallWizard({
 
                   {step === 1 ? (
                     <div className="driver-field-stack">
-                      <RegionSelect value={region} onChange={value => {
-                        setRegion(value); setCommunity(''); setCommunitySelected(false); setLocation(''); setLocationSelected(false);
-                        setAddressSearch(''); setAddressSearchSelected(false); setStreetFrom(''); setStreetTo(''); setError('');
-                      }} />
-                      <LocationAutocomplete region={region} disabled={!region} id="driver-address-search" label="Find an address" kind="location" scope={isStreet ? 'street' : 'pickup'} value={addressSearch} selected={addressSearchSelected} placeholder="Search addresses in this region"
-                        hint={`Select a result to fill the community and ${isStreet ? 'street' : 'pickup address'} below.`}
-                        onChange={(value, selected) => {
-                          setAddressSearch(value); setAddressSearchSelected(selected);
-                          if (!selected) {
-                            setCommunity(''); setCommunitySelected(false); setLocation(''); setLocationSelected(false); setStreetFrom(''); setStreetTo('');
-                          }
-                        }}
-                        onSelectLocation={(option) => {
-                          setCommunity(option.community); setCommunitySelected(true);
-                          setLocation(isStreet ? option.street : option.address); setLocationSelected(true);
-                          setStreetFrom(''); setStreetTo(''); setError('');
-                        }} />
-                      <p className="driver-location-alternative">Or choose a community first</p>
-                      <LocationAutocomplete id="driver-community" region={region} disabled={!region} label="Community" kind="community" value={community} selected={communitySelected} placeholder="Search communities" onChange={(value, selected) => {
-                        setCommunity(value); setCommunitySelected(selected); setLocation(''); setLocationSelected(false); setStreetFrom(''); setStreetTo('');
-                        setAddressSearch(''); setAddressSearchSelected(false);
-                      }} />
-                      <LocationAutocomplete key={`${scope}:${community}`} id="driver-location" region={region} label={isStreet ? 'Street name' : 'Pickup address or site'} kind={isStreet ? 'street' : 'address'} community={community} value={location} selected={locationSelected} disabled={!communitySelected} placeholder={isStreet ? 'Search streets' : 'Search service addresses'} onChange={(value, selected) => { setLocation(value); setLocationSelected(selected); setAddressSearch(''); setAddressSearchSelected(false); }} />
+                      <ServiceAddressField id="driver-address-search" label="Find an address" scope={isStreet ? 'street' : 'pickup'} value={address}
+                        onChange={value => { setAddress(value); setStreetFrom(''); setStreetTo(''); setError(''); }} />
                       {isStreet ? (
                         <details className="driver-optional" open={streetFrom || streetTo ? true : undefined}>
                           <summary>Add the affected section <span>(optional)</span></summary>
@@ -375,7 +344,7 @@ export default function BlockedCallWizard({
                     <div className="driver-field-stack">
                       <dl className="driver-review">
                         <div><dt>Blockage type</dt><dd>{scope && blockageScopeLabel(scope)}</dd><button className="text-button" type="button" onClick={() => goTo(0)} aria-label="Edit blockage type">Edit</button></div>
-                        <div><dt>Location</dt><dd><strong>{location}</strong><span>{community} · {region}</span>{isStreet && (streetFrom || streetTo) ? <small>{[streetFrom && `From ${streetFrom}`, streetTo && `to ${streetTo}`].filter(Boolean).join(' ')}</small> : null}</dd><button className="text-button" type="button" onClick={() => goTo(1)} aria-label="Edit location">Edit</button></div>
+                        <div><dt>Location</dt><dd><strong>{location}</strong><span>{community} · {communityRegion(community)}</span>{isStreet && (streetFrom || streetTo) ? <small>{[streetFrom && `From ${streetFrom}`, streetTo && `to ${streetTo}`].filter(Boolean).join(' ')}</small> : null}</dd><button className="text-button" type="button" onClick={() => goTo(1)} aria-label="Edit location">Edit</button></div>
                         <div><dt>Reason</dt><dd>{reasonLabel}{reason?.allowsVehiclePlates && normalizedVehiclePlates(vehiclePlates).length ? <small>Plates: {normalizedVehiclePlates(vehiclePlates).join(', ')}</small> : null}</dd><button className="text-button" type="button" onClick={() => goTo(2)} aria-label="Edit reason">Edit</button></div>
                         <div><dt>Photos</dt><dd>{photos.length} attached</dd><button className="text-button" type="button" onClick={() => goTo(3)} aria-label="Edit photos">Edit</button></div>
                       </dl>

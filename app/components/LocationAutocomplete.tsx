@@ -5,7 +5,7 @@ import { appPath } from '../../lib/app-path.js';
 import { reportingFetch } from '../../lib/reporting-fetch';
 import type { LocationKind, LocationSuggestions, ServiceLocation } from '../../lib/location-catalogue';
 
-import type { ReportRegion } from '../../lib/report-regions';
+import { communityRegion } from '../../lib/report-regions';
 
 type LocationOption = string | ServiceLocation;
 
@@ -17,24 +17,24 @@ interface Props {
   value: string;
   selected: boolean;
   community?: string;
-  region?: ReportRegion | '';
   scope?: 'pickup' | 'street';
   disabled?: boolean;
   showRequired?: boolean;
   placeholder: string;
   hint?: string;
+  selectionHint?: string;
   allowFreeText?: boolean;
   onChange: (value: string, selected: boolean) => void;
   onSelectLocation?: (location: ServiceLocation) => void;
 }
 
-export default function LocationAutocomplete({ id, name, label, kind, value, selected, community = '', region, scope = 'pickup', disabled = false, showRequired = false, placeholder, hint, allowFreeText = false, onChange, onSelectLocation }: Props) {
+export default function LocationAutocomplete({ id, name, label, kind, value, selected, community = '', scope = 'pickup', disabled = false, showRequired = false, placeholder, hint, selectionHint, allowFreeText = false, onChange, onSelectLocation }: Props) {
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<{ search: string; options: LocationOption[]; hasMore: boolean; error: string } | null>(null);
   const [active, setActive] = useState(-1);
   const [retry, setRetry] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
-  const search = new URLSearchParams({ kind, q: value, community, ...(region ? { region } : {}), ...(kind === 'location' ? { scope } : {}) }).toString();
+  const search = new URLSearchParams({ kind, q: value, community, ...(kind === 'location' ? { scope } : {}) }).toString();
   const canSearch = (kind !== 'location' || !!value.trim()) && (!allowFreeText || kind !== 'address' || !!community);
   const current = result?.search === search ? result : null;
   const loading = open && !disabled && canSearch && !current;
@@ -76,7 +76,7 @@ export default function LocationAutocomplete({ id, name, label, kind, value, sel
       <input id={id} name={name} role="combobox" aria-autocomplete="list" aria-expanded={open && !disabled} aria-controls={`${id}-options`}
         aria-activedescendant={open && activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
         aria-describedby={`${id}-hint`} autoComplete="off" spellCheck={false} maxLength={kind === 'community' ? 250 : 500}
-        placeholder={placeholder} required={kind !== 'location'} disabled={disabled} value={value}
+        placeholder={placeholder} required={kind !== 'location' || showRequired} disabled={disabled} value={value}
         onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
         onChange={(event) => { onChange(event.target.value, false); setOpen(true); setActive(-1); }}
         onKeyDown={(event) => {
@@ -96,11 +96,26 @@ export default function LocationAutocomplete({ id, name, label, kind, value, sel
             onMouseDown={(event) => event.preventDefault()} onClick={() => choose(option)}>{typeof option === 'string' ? option : <><strong className="location-option-address">{option.address}</strong><small className="location-option-community">{option.community}</small></>}</li>)}
         </ul>
         {loading ? <p role="status">Searching…</p> : current?.error ? <div className="location-search-error"><p role="alert">{current.error}</p><button className="text-button" type="button" onClick={() => { setResult(null); setRetry((value) => value + 1); }}>Try again</button></div>
-          : !canSearch ? <p role="status">{allowFreeText ? 'Select a community for address suggestions, or enter the full address.' : region ? 'Type an address to search this region.' : 'Type an address to search all communities.'}</p>
-            : !options.length ? <p role="status">No matching {kind === 'community' ? 'communities' : kind === 'street' ? 'streets' : 'addresses'}. {allowFreeText ? 'You can enter the full address.' : 'Check the spelling or contact the office.'}</p>
+          : !canSearch ? <p role="status">{kind === 'location' ? 'Type an address to search all communities.' : 'Select a community for address suggestions, or enter the full address.'}</p>
+            : !options.length ? <p role="status">No matching {kind === 'community' ? 'communities' : kind === 'street' ? 'streets' : 'addresses'}. {allowFreeText ? kind === 'location' ? 'For an unlisted address, include the community after a comma.' : 'You can enter the full address.' : 'Check the spelling or contact the office.'}</p>
             : current?.hasMore ? <p role="status">Keep typing to narrow the list.</p> : null}
       </div> : null}
     </div>
-    <small id={`${id}-hint`}>{disabled ? region === '' ? 'Choose a region first.' : kind === 'community' ? 'Please wait.' : 'Select a community first.' : selected ? 'Selected from the service list.' : hint || 'Start typing, then choose an option from the list.'}</small>
+    <small id={`${id}-hint`}>{disabled ? kind === 'community' ? 'Please wait.' : 'Select a community first.' : selected ? selectionHint || 'Selected from the service list.' : hint || 'Start typing, then choose an option from the list.'}</small>
   </div>;
+}
+
+export type ServiceAddressInput = ServiceLocation | string;
+
+export function ServiceAddressField({ id, label, value, onChange, scope = 'pickup', allowFreeText = false, disabled = false }: {
+  id: string; label: string; value: ServiceAddressInput; onChange: (value: ServiceAddressInput) => void;
+  scope?: 'pickup' | 'street'; allowFreeText?: boolean; disabled?: boolean;
+}) {
+  const location = typeof value === 'string' ? null : value;
+  return <LocationAutocomplete id={id} label={label} kind="location" scope={scope}
+    value={typeof value === 'string' ? value : value.address} selected={!!location} disabled={disabled} showRequired allowFreeText={allowFreeText}
+    placeholder={scope === 'street' ? 'Search by street or service address' : 'Search for a service address'}
+    hint={allowFreeText ? 'Choose a service address or enter the full address followed by a comma and its community.' : 'Search by address or community.'}
+    selectionHint={location ? [scope === 'street' ? location.street : '', location.community, communityRegion(location.community)].filter(Boolean).join(' · ') : undefined}
+    onChange={(text, selected) => { if (!selected) onChange(text); }} onSelectLocation={onChange} />;
 }

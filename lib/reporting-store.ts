@@ -1,4 +1,4 @@
-import { communityRegion, effectiveRegion, storedRegionSql, type ReportRegion } from './report-regions';
+import { effectiveRegion, storedRegionSql, type ReportRegion } from './report-regions';
 import { getDatabase, getPhotoStorage, type StorageDatabase } from './local-storage';
 import { appPath } from './app-path.js';
 import { InputError } from './input-error';
@@ -449,7 +449,7 @@ export async function updateRecordFields(id: string, expectedUpdatedAt: string, 
   if (!isComplaint) await attachEvidence([current]);
   const parsed = isComplaint ? { fields: parseComplaintChanges(payload, current), blockage: null } : parseBlockedCallChanges(payload, current);
   const { categoryOtherReason, ...fields }: Partial<Record<string, string>> = parsed.fields;
-  if (fields.registeredCommunity && fields.registeredCommunity !== current.registeredCommunity) fields.region = communityRegion(fields.registeredCommunity);
+  if (fields.registeredCommunity && fields.registeredCommunity !== current.registeredCommunity) fields.region = effectiveRegion(undefined, fields.registeredCommunity, current.employeeTitle);
   // Both parsers return allowlisted columns. User-supplied values are always bound.
   const assignments = Object.keys(fields).map((name) => name.replace(/[A-Z]/g, (letter) => '_' + letter.toLowerCase()) + ' = ?');
   assignments.push('updated_at = ?');

@@ -4,13 +4,10 @@ import Image from 'next/image';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { appPath } from '../../lib/app-path.js';
 import { CART_ACTION_LABELS, type CartAction } from '../../lib/cart-delivery';
-import type { ServiceLocation } from '../../lib/location-catalogue';
 import { PHOTO_ACCEPT, photoSelectionError } from '../../lib/photo-validation';
 import { reportingFetch } from '../../lib/reporting-fetch';
 import CartLabelScanner from './CartLabelScanner';
-import { RegionSelect } from './ReportingRegion';
-import type { ReportRegion } from '../../lib/report-regions';
-import LocationAutocomplete from './LocationAutocomplete';
+import { ServiceAddressField, type ServiceAddressInput } from './LocationAutocomplete';
 import PhotoCapture from './PhotoCapture';
 import ReportPhotoPreview from './ReportPhotoPreview';
 
@@ -18,9 +15,8 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
   const prefix = useId();
   const [step, setStep] = useState<1 | 2>(1);
   const heading = useRef<HTMLHeadingElement>(null);
-  const [region, setRegion] = useState<ReportRegion | ''>('');
-  const [address, setAddress] = useState('');
-  const [location, setLocation] = useState<ServiceLocation | null>(null);
+  const [address, setAddress] = useState<ServiceAddressInput>('');
+  const location = typeof address === 'string' ? null : address;
   const [action, setAction] = useState<CartAction | ''>('');
   const [rpcNumber, setRpcNumber] = useState('');
   const [replacedBinRpcNumber, setReplacedBinRpcNumber] = useState('');
@@ -56,7 +52,6 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
       setError(!action ? 'Choose Bin delivered or Bin replaced.' : `Enter or scan the ${deliveredBin.bin.toLowerCase()} RPC#.`);
       return;
     }
-    if (!region) { setError('Choose a region.'); return; }
     if (!location) {
       setError('Choose a service address from the list.');
       document.getElementById(addressId)?.focus();
@@ -65,7 +60,7 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
     if (step === 1) { setError(''); setStep(2); heading.current?.focus(); return; }
     if (!photo) { setError('Add a photo of the cart.'); return; }
     const details = JSON.stringify({
-      action, region, siteAddress: location.address, registeredCommunity: location.community, rpcNumber: rpcNumber.trim(),
+      action, siteAddress: location.address, registeredCommunity: location.community, rpcNumber: rpcNumber.trim(),
       replacedBinRpcNumber: action === 'replaced' ? replacedBinRpcNumber.trim() || undefined : undefined,
     });
     if (previous.current?.details !== details || previous.current.file !== photo.file) {
@@ -92,7 +87,7 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
   }
 
   function reset() {
-    setStep(1); setReceipt(''); setAction(''); setRegion(''); setAddress(''); setLocation(null); setRpcNumber(''); setReplacedBinRpcNumber(''); setError('');
+    setStep(1); setReceipt(''); setAction(''); setAddress(''); setRpcNumber(''); setReplacedBinRpcNumber(''); setError('');
   }
 
   function exit() {
@@ -130,12 +125,9 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
               </select></div>
             {action && <>
               <CartLabelScanner fields={rpcFields} disabled={saving} photoUrl={photo?.url} />
-              <RegionSelect value={region} onChange={value => { setRegion(value); setAddress(''); setLocation(null); setError(''); }} />
               <div className="form-field">
-                <LocationAutocomplete id={addressId} region={region} label="Service address" kind="location" value={address} selected={!!location}
-                  disabled={saving || !region} showRequired placeholder="Search for a service address" hint="Search by street address or community."
-                  onChange={(value, selected) => { setAddress(value); if (!selected) setLocation(null); }}
-                  onSelectLocation={selected => { setLocation(selected); setAddress(`${selected.address}, ${selected.community}`); setError(''); }} />
+                <ServiceAddressField id={addressId} label="Service address" value={address} disabled={saving}
+                  onChange={value => { setAddress(value); setError(''); }} />
               </div>
             </>}
           </div> : <div className="driver-cart-fields">

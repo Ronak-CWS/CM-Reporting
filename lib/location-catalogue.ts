@@ -99,15 +99,25 @@ export function createLocationCatalogue(rows: ServiceLocation[]) {
   }
   const searchableLocations = [...locations.values()]
     .sort((a, b) => a.address.localeCompare(b.address, 'en-CA', { numeric: true }) || a.community.localeCompare(b.community, 'en-CA'))
-    .map((location) => ({ location, region: communityRegion(location.community), text: key(`${location.address} ${location.community} ${location.community === fortMcMurray ? fortMacAliases.join(' ') : ''}`) }));
+    .map(location => {
+      const names = location.community === fortMcMurray ? [location.community, ...fortMacAliases].join(' ') : location.community;
+      return { location, region: communityRegion(location.community), text: key(location.address + ' ' + names), streetText: key(location.street + ' ' + names) };
+    });
 
   return {
     available: communities.size > 0,
     resolveCommunity(name: string) {
       return communities.get(communityKey(name))?.label || null;
     },
+    communityFromAddress(value: string) {
+      const mailing = mailingAddress(value);
+      const line = value.trim().replace(/[\s,]+Canada$/i, '').replace(/[\s,]+[a-z]\d[a-z]\s?\d[a-z]\d$/i, '');
+      const comma = line.lastIndexOf(',');
+      const name = mailing?.community ?? (comma > 0 && line.slice(0, comma).trim() ? line.slice(comma + 1) : '');
+      return communities.get(communityKey(name))?.label || null;
+    },
     searchLocations(query: string, scope: 'pickup' | 'street' = 'pickup', region?: ReportRegion): LocationSuggestions<ServiceLocation> {
-      const tokens = key(query).split(/\s+/).filter(Boolean);
+      const tokens = key(query).split(/[\s,]+/).filter(Boolean);
       if (!tokens.length) return { options: [], hasMore: false };
       const matches: ServiceLocation[] = [];
       const mailing = mailingAddress(query);
@@ -119,10 +129,16 @@ export function createLocationCatalogue(rows: ServiceLocation[]) {
         }
         return suggestions(matches);
       }
-      for (const { location, text, region: locationRegion } of searchableLocations) {
+      const matchedStreets = new Set<string>();
+      for (const { location, text, streetText, region: locationRegion } of searchableLocations) {
         if (region && region !== locationRegion) continue;
         if (scope === 'street' && !location.street) continue;
-        if (tokens.every((token) => text.includes(token))) matches.push(location);
+        if (scope === 'street' && tokens.every(token => streetText.includes(token))) {
+          const streetKey = JSON.stringify([location.community, location.street]);
+          if (matchedStreets.has(streetKey)) continue;
+          matchedStreets.add(streetKey);
+          matches.push({ ...location, address: location.street });
+        } else if (tokens.every(token => text.includes(token))) matches.push(location);
         if (matches.length === 26) break;
       }
       return suggestions(matches);

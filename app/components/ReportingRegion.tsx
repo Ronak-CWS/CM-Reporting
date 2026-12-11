@@ -1,18 +1,6 @@
 'use client';
 
-import { useId } from 'react';
 import { REPORT_REGIONS, type ReportRegion } from '../../lib/report-regions';
-
-export function RegionSelect({ value, onChange }: { value: ReportRegion | ''; onChange: (value: ReportRegion | '') => void }) {
-  const id = useId();
-  return <div className="form-field">
-    <label htmlFor={id}>Region</label>
-    <select id={id} name="region" required value={value} onChange={event => onChange(event.target.value as ReportRegion | '')}>
-      <option value="">Choose a region</option>
-      {REPORT_REGIONS.map(region => <option key={region}>{region}</option>)}
-    </select>
-  </div>;
-}
 
 export function RegionTabs({ value, onChange }: { value: ReportRegion; onChange: (value: ReportRegion) => void }) {
   return <div role="tablist" aria-label="Reporting region" className="report-region-tabs">

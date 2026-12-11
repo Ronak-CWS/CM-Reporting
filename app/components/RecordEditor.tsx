@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { COMPLAINT_FIELDS, COMPLAINT_OTHER_REASON_LIMIT, complaintCategoryError, type ComplaintField } from '../../lib/complaint-options';
 import { BLOCKED_CALL_FIELDS, blockedOptionLabel, storedFieldValue, type RecordChanges, type RecordFieldName } from '../../lib/blocked-call-fields';
 import { findBlockedReason } from '../../lib/blocked-call-options';
+import { effectiveRegion } from '../../lib/report-regions';
 import { edmontonTimestamp } from '../../lib/report-time';
 import type { ReportRecord } from '../../lib/report-types';
 import AppIcon from './AppIcon';
@@ -146,16 +147,24 @@ export default function RecordEditor({ record, initialField, saving, error, onSa
       </button>;
     }
     if (field.kind === 'community' || field.kind === 'address') {
-      const community = field.kind === 'community';
-      const kind = name === 'siteAddress' && record.blockage && valueOf('scope') === 'street' ? 'street' : field.kind;
+      const isCommunity = field.kind === 'community';
+      const isStreet = name === 'siteAddress' && !!record.blockage && valueOf('scope') === 'street';
+      const community = valueOf('registeredCommunity');
       return <div key={name} className={`${className} form-field`}>
-        <LocationAutocomplete id={id} label={field.label} kind={kind} value={value}
-          selected={community ? communitySelected : addressSelected} community={community || !communitySelected ? '' : valueOf('registeredCommunity')}
-          showRequired allowFreeText={!community && !record.blockage} disabled={saving}
-          placeholder={community ? 'Start typing a community' : record.blockage ? 'Search for the service location' : 'Search or enter the address'}
+        <LocationAutocomplete id={id} label={field.label} kind={isCommunity ? 'community' : 'location'} value={value}
+          scope={isStreet ? 'street' : 'pickup'} selected={isCommunity ? communitySelected : addressSelected}
+          selectionHint={!isCommunity && community ? community + ' · ' + effectiveRegion(undefined, community, record.employeeTitle) : undefined}
+          showRequired allowFreeText={!isCommunity && !record.blockage} disabled={saving}
+          placeholder={isCommunity ? 'Start typing a community' : record.blockage ? 'Search for the service location' : 'Search or enter the address'}
           onChange={(text, selected) => {
-            if (community) setCommunitySelected(selected); else setAddressSelected(selected);
+            if (isCommunity) setCommunitySelected(selected);
+            else if (selected) return;
+            else setAddressSelected(false);
             change(name, text);
+          }}
+          onSelectLocation={location => {
+            setCommunitySelected(true); setAddressSelected(true); setValidation(''); onClearError();
+            setDraft(previous => ({ ...previous, registeredCommunity: location.community, [name]: isStreet ? location.street : location.address }));
           }} />
       </div>;
     }

@@ -16,7 +16,7 @@ vi.mock('../lib/local-storage', async (original) => ({
 vi.mock('../lib/location-catalogue-store', async () => {
   const { createLocationCatalogue } = await import('../lib/location-catalogue');
   const locations = (await import('./fixtures/service-locations.json')).default;
-  return { getLocationCatalogue: () => createLocationCatalogue(runtime.catalogueAvailable ? locations : []) };
+  return { getLocationCatalogue: () => createLocationCatalogue(runtime.catalogueAvailable ? [...locations, { community: 'Fort McMurray', address: '123 Test Street', street: 'Test Street' }] : []) };
 });
 import { GET, POST, PATCH } from '../app/api/records/route';
 import { GET as exportRecords } from '../app/api/export/route';
@@ -195,6 +195,26 @@ describe('complaint communities', () => {
     const response = await submit({ registeredCommunity });
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: 'Choose a registered community from the service list.' });
+  });
+  it('derives the region from an unlisted address with a registered community and rejects ambiguous input', async () => {
+    for (const address of ['19 Outside Road, Test community', '19 Outside Road, Test community, AB T1A 1A1, Canada']) {
+      const response = await submit({ registeredCommunity: '', customerAddress: address });
+      expect(response.status).toBe(201);
+      const { record } = await response.json() as { record: ReportRecord };
+      expect(record).toMatchObject({ customerAddress: address, registeredCommunity: 'Test community', region: 'Southern Alberta' });
+    }
+    for (const address of ['19 Outside Road', '19 Outside Road, Unknown town', '19 Outside Road, Unit 3']) {
+      expect((await submit({ registeredCommunity: '', customerAddress: address })).status).toBe(400);
+    }
+  });
+  it('corrects the saved region when a new full address identifies another registered community', async () => {
+    const { record } = await (await submit()).json() as { record: ReportRecord };
+    const response = await PATCH(new Request('https://cm.test/api/records', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: record.id, expectedUpdatedAt: record.updatedAt, changes: { customerAddress: '17 New Road, Fort McMurray' } }),
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ record: { region: 'Wood Buffalo', registeredCommunity: 'Fort McMurray' } });
   });
   it('saves and reloads a complaint with the catalogue spelling and no contact information', async () => {
     const response = await submit({ registeredCommunity: '  test COMMUNITY  ', customerContactInformation: undefined });

@@ -6,7 +6,7 @@ The eye button beside the password shows or hides the entered text. There is no 
 
 For community searches, `fortmac` or `fort mac` finds **Fort McMurray**, which includes Gregoire Lake Estates and Draper. Their address and street choices include the original locality in parentheses to distinguish overlapping names and house numbers. Anzac, Conklin, Janvier, Fort McKay and Saprae Creek Estates remain separate choices. Saved reports and the source address catalogue retain their existing data.
 
-**Find an address** searches the approved service addresses across all communities. Results show both the address and community; selecting one fills the community and pickup address, or the street name for a street blockage. Drivers can also choose the community first and use the existing location field. Editing a selected search invalidates its filled location until another listed result is chosen. The daily register includes a separate **Street address** column.
+**Find an address** searches the approved service addresses across all communities. Results show both the address and community; selecting one sets the community and reporting region. A street blockage can use a street name or any listed address on the affected section. Editing a selected search invalidates its filled location until another listed result is chosen. The daily register includes a separate **Street address** column.
 
 Pickup and street reports offer **Bin spacing**, **Obstruction**, **Bin not out**, and **OOPs**, with a description under each option explaining when to use it. Obstruction includes vehicles, fences, gates, and other access barriers; vehicle plates are optional. There is no Other option.
 
@@ -38,7 +38,7 @@ Set-Location 'C:\Projects\CM-reporting\app'
 npm.cmd run dev -- --port 3000
 ```
 
-Dependencies are already installed in this checkout; use `npm.cmd ci` first on a fresh checkout. Open `http://localhost:3000/cm-reporting/blocked-call` and enter the local password. Select a community/location and reason, attach a photo, and submit without entering a name. Confirm the receipt, then sign out and confirm the password is required again. Opening `/cm-reporting/` with only a driver session should lead to the office sign-in page. The driver flow works without Entra credentials; office Microsoft sign-in still requires its configuration.
+Dependencies are already installed in this checkout; use `npm.cmd ci` first on a fresh checkout. Open `http://localhost:3000/cm-reporting/blocked-call` and enter the local password. Select a service address and reason, attach a photo, and submit without entering a name. Confirm the receipt, then sign out and confirm the password is required again. Opening `/cm-reporting/` with only a driver session should lead to the office sign-in page. The driver flow works without Entra credentials; office Microsoft sign-in still requires its configuration.
 
 Reports, photos and sessions stay in `.local-data/driver-test`. Email is disabled for this configuration. Keep `CM_AUTH_MODE=microsoft` when checking that driver sessions cannot access office reporting. Use the exact localhost URL above so the form origin matches the configured origin. Stop the development process with Ctrl+C; restart it after changing the environment file.
 

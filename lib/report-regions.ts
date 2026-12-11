@@ -25,7 +25,7 @@ export function effectiveRegion(stored: unknown, community: string, employeeTitl
 
 export function submissionRegion(value: unknown, community: string): ReportRegion {
   const expected = communityRegion(community);
-  if (value === undefined) return expected; // Older submissions used only the registered community.
+  if (value === undefined) return expected; // The address picker supplies its registered community.
   if (!isReportRegion(value)) throw new InputError('Choose Wood Buffalo or Southern Alberta.');
   if (value !== expected) throw new InputError('Choose a community in the selected region.');
   return value;

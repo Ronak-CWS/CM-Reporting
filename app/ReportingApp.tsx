@@ -6,9 +6,9 @@ import { reportingFetch } from '../lib/reporting-fetch';
 import { albertaTimeZone, edmontonDateKey, edmontonTimestamp } from '../lib/report-time';
 import type { SignedInUser } from '../lib/auth-store';
 import BlockedCallWizard from './components/BlockedCallWizard';
-import { RegionSelect, RegionTabs } from './components/ReportingRegion';
+import { RegionTabs } from './components/ReportingRegion';
 import { REPORT_REGIONS, isReportRegion, type ReportRegion } from '../lib/report-regions';
-import LocationAutocomplete from './components/LocationAutocomplete';
+import { ServiceAddressField, type ServiceAddressInput } from './components/LocationAutocomplete';
 import ReportPhotoPreview from './components/ReportPhotoPreview';
 import RecordEditor from './components/RecordEditor';
 import { BLOCKED_CALL_FIELDS, type RecordChanges, type RecordFieldName } from '../lib/blocked-call-fields';
@@ -597,11 +597,7 @@ function ComplaintFormModal({
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [region, setRegion] = useState<ReportRegion | ''>('');
-  const [community, setCommunity] = useState('');
-  const [communitySelected, setCommunitySelected] = useState(false);
-  const [customerAddress, setCustomerAddress] = useState('');
-  const [addressSelected, setAddressSelected] = useState(false);
+  const [address, setAddress] = useState<ServiceAddressInput>('');
   const [category, setCategory] = useState('');
   const [categoryOtherReason, setCategoryOtherReason] = useState('');
   const errorRef = useRef<HTMLDivElement>(null);
@@ -626,9 +622,8 @@ function ComplaintFormModal({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
-    if (!region) { setError('Choose a region.'); return; }
-    if (!communitySelected) {
-      setError('Choose a registered community from the service list.');
+    if (typeof address === 'string' && !address.includes(',')) {
+      setError('Choose a service address or enter the full address followed by a comma and its registered community.');
       return;
     }
     const categoryError = complaintCategoryError(category, categoryOtherReason);
@@ -641,14 +636,14 @@ function ComplaintFormModal({
     const values = Object.fromEntries(new FormData(event.currentTarget).entries());
     const value = (name: string) => String(values[name] ?? '').trim();
     const payload: CreateReportRecordInput = {
-      recordType: 'complaint', region, occurredAt: value('occurredAt'),
-      registeredCommunity: community, siteAddress: '', routeNumber: '', serviceType: '',
+      recordType: 'complaint', occurredAt: value('occurredAt'),
+      registeredCommunity: typeof address === 'string' ? '' : address.community, siteAddress: '', routeNumber: '', serviceType: '',
       category, categoryOtherReason: category === 'Other' ? categoryOtherReason.trim() : '',
       priority: (value('priority') || 'Normal') as CreateReportRecordInput['priority'],
       status: (value('status') || 'Open') as RecordStatus,
       contactMedium: value('contactMedium'), employeeName: value('employeeName'),
       employeeTitle: value('employeeTitle'), customerName: value('customerName'),
-      customerAddress: value('customerAddress'), customerContactInformation: value('customerContactInformation'),
+      customerAddress: typeof address === 'string' ? address.trim() : address.address, customerContactInformation: value('customerContactInformation'),
       issueDescription: value('issueDescription'), rootCause: '', correctiveAction: '',
       resolutionDescription: value('resolutionDescription'), resolutionDueAt: '',
       resolvedAt: value('resolvedAt'), assignedTo: value('assignedTo'), blockage: null,
@@ -682,18 +677,7 @@ function ComplaintFormModal({
             <fieldset disabled={saving}>
               <legend><span className="form-section-number" aria-hidden="true">1</span>Inquiry details</legend>
               <div className="form-grid">
-                <RegionSelect value={region} onChange={value => {
-                  setRegion(value); setCommunity(''); setCommunitySelected(false); setCustomerAddress(''); setAddressSelected(false); setError('');
-                }} />
                 <Field label="Date and time of inquiry or complaint" name="occurredAt" required><input id="occurredAt" name="occurredAt" type="datetime-local" defaultValue={edmontonTimestamp().slice(0, 16)} required /></Field>
-                <div className="form-field">
-                  <LocationAutocomplete id="registeredCommunity" region={region} label="Registered community" kind="community"
-                    value={community} selected={communitySelected} showRequired disabled={saving || !region} placeholder="Start typing a community"
-                    onChange={(value, selected) => {
-                      if (value !== community && addressSelected) { setCustomerAddress(''); setAddressSelected(false); }
-                      setCommunity(value); setCommunitySelected(selected);
-                    }} />
-                </div>
                 <Field label="Contact medium" name="contactMedium" required><select id="contactMedium" name="contactMedium" defaultValue="" required><option value="" disabled>Choose contact method</option>{CONTACT_MEDIA.map((option) => <option key={option}>{option}</option>)}</select></Field>
                 <Field label="Priority" name="priority" required><select id="priority" name="priority" defaultValue="Normal" required>{PRIORITIES.map((option) => <option key={option}>{option}</option>)}</select></Field>
                 <Field label="Inquiry or complaint category" name="category" required fullWidth><select id="category" name="category" value={category} onChange={(event) => { setCategory(event.target.value); setCategoryOtherReason(''); }} required><option value="" disabled>Choose category</option>{COMPLAINT_CATEGORIES.map((option) => <option key={option}>{option}</option>)}</select></Field>
@@ -714,11 +698,8 @@ function ComplaintFormModal({
               <div className="form-grid">
                 <Field label="Customer name (optional)" name="customerName"><input id="customerName" name="customerName" type="text" /></Field>
                 <div className="form-field">
-                  <LocationAutocomplete id="customerAddress" name="customerAddress" region={region} label="Address" kind="address"
-                    community={communitySelected ? community : ''} value={customerAddress} selected={addressSelected}
-                    showRequired allowFreeText disabled={saving} placeholder="Search or enter the customer address"
-                    hint="Choose a service address or enter the full address if it is not listed."
-                    onChange={(value, selected) => { setCustomerAddress(value); setAddressSelected(selected); }} />
+                  <ServiceAddressField id="customerAddress" label="Address" value={address} allowFreeText disabled={saving}
+                    onChange={value => { setAddress(value); setError(''); }} />
                 </div>
                 <Field label="Contact information" name="customerContactInformation" hint="Optional. Phone number, email address, or other preferred contact, if provided."><input id="customerContactInformation" name="customerContactInformation" type="text" /></Field>
                 <Field label="Assigned to" name="assignedTo"><input id="assignedTo" name="assignedTo" type="text" placeholder="Employee or team" /></Field>

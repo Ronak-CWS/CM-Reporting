@@ -28,6 +28,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 async function reachPhotos(scope: 'pickup' | 'street' = 'pickup') {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: scope === 'pickup' ? /A pickup location/ : /A street \/ street block/ }));
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Southern Alberta');
   await user.clear(screen.getByLabelText('Community'));
   await user.type(screen.getByLabelText('Community'), 'Test community');
   await user.click(await screen.findByRole('option', { name: 'Test community' }));
@@ -66,6 +67,7 @@ describe('simple driver flow', () => {
     render(<BlockedCallWizard reporterName="" driverMode onClose={vi.fn()} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: scope === 'pickup' ? /A pickup location/ : /A street \/ street block/ }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Southern Alberta');
     const search = screen.getByLabelText('Find an address');
     expect(search).toHaveProperty('required', false);
     await user.type(search, '123 test');
@@ -92,6 +94,7 @@ describe('simple driver flow', () => {
     render(<BlockedCallWizard reporterName="" driverMode onClose={vi.fn()} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /A pickup location/ }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Southern Alberta');
     await user.type(screen.getByLabelText('Find an address'), '123 test');
     await user.click(await screen.findByRole('option', { name: '123 Test Street, Test community' }));
     await user.clear(screen.getByLabelText('Community'));
@@ -291,6 +294,7 @@ describe('simple driver flow', () => {
     render(<BlockedCallWizard reporterName="Test Driver" onClose={vi.fn()} onSaved={vi.fn()} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /A pickup location/ }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Southern Alberta');
     await user.type(screen.getByLabelText('Community'), 'Test community');
     await user.click(screen.getByRole('button', { name: /Continue/ }));
     expect(screen.getByRole('alert').textContent).toContain('Choose a community');

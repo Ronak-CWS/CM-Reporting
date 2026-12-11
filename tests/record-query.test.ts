@@ -45,6 +45,39 @@ beforeAll(async () => {
 afterAll(async () => { runtime.storage?.close(); if (directory) await rm(directory, { recursive: true, force: true }); });
 
 describe('register pages', () => {
+  it('uses the same region for overview counts, recent activity, weekly totals, CSV and Excel', async () => {
+    const db = runtime.storage!.sqlite;
+    try {
+      db.exec("UPDATE report_records SET registered_community = 'Anzac' WHERE id = '00002'");
+      db.exec("UPDATE report_records SET registered_community = '', employee_title = 'Geotab camera import' WHERE id = '01104'");
+      const north = 'region=Wood+Buffalo';
+      const south = 'region=Southern+Alberta';
+      const northPage = await page(north);
+      expect(northPage.records.map(row => row.id)).toEqual(['01104', '00002']);
+      expect(northPage.records.every(row => row.region === 'Wood Buffalo')).toBe(true);
+      expect((await page(south)).total).toBe(1103);
+      const overview = await (await get('view=overview&' + north)).json() as { overview: ReportingOverview; records: { id: string }[] };
+      expect(overview.overview).toMatchObject({ todayRecords: 2, openActions: 2, todayComplaints: 1 });
+      expect(overview.records.map(row => row.id)).toEqual(['01104', '00002']);
+      expect(await (await get('groupBy=week&' + north)).json()).toEqual({ total: 2, weeks: [{ start: reportingWeekStart(), total: 2 }] });
+      for (const invalid of ['region=North', north + '&' + south]) expect((await get(invalid)).status).toBe(400);
+      const url = 'https://cm.test/api/export?type=complaints&' + north;
+      const csv = await (await exportRecords(new Request(url + '&format=csv'))).text();
+      expect(csv).toContain('CM-CMP-TEST-00002');
+      expect(csv).not.toContain('CM-CMP-TEST-00003');
+      const xlsx = await exportRecords(new Request(url + '&format=xlsx&q=CM-CMP-TEST-0000'));
+      const book = new ExcelJS.Workbook();
+      await book.xlsx.load(await xlsx.arrayBuffer());
+      expect(book.worksheets.map(sheet => sheet.name)).toEqual(['Wood Buffalo', 'Southern Alberta']);
+      expect(book.worksheets[0].getCell('A6').text).toBe('CM-CMP-TEST-00002');
+      expect(book.worksheets[0].rowCount).toBe(6);
+      expect(book.worksheets[1].getColumn(1).values).toContain('CM-CMP-TEST-00003');
+      expect(book.worksheets[1].getColumn(1).values).not.toContain('CM-CMP-TEST-00002');
+    } finally {
+      db.exec("UPDATE report_records SET registered_community = 'Test community', employee_title = '' WHERE id IN ('00002', '01104')");
+    }
+  });
+
   it('counts all matching reports by week, independently of record pagination', async () => {
     const result = await (await get('type=complaint&groupBy=week')).json() as ReportWeeks;
     expect(result).toEqual({ total: 1104, weeks: [{ start: reportingWeekStart(), total: 1103 }, { start: '2024-02-26', total: 1 }] });
@@ -168,7 +201,7 @@ describe('register pages', () => {
       expect(excel.status).toBe(200);
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(await excel.arrayBuffer());
-      const exportedReferences = workbook.worksheets[0].getColumn(1).values
+      const exportedReferences = workbook.getWorksheet('Southern Alberta')!.getColumn(1).values
         .filter((value) => typeof value === 'string' && value.startsWith('CM-CMP-TEST-'));
       expect(exportedReferences).toEqual(records.map((record) => record.referenceNumber));
       expect((await get(`${otherFilters}&priority=High&cursor=${first.nextCursor}`)).status).toBe(400);
@@ -223,7 +256,7 @@ describe('register pages', () => {
     expect(response.headers.get('Content-Disposition')).toMatch(/CM_Exhibit_7_Complaints_.*\.xlsx/);
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(await response.arrayBuffer());
-    const sheet = workbook.worksheets[0];
+    const sheet = workbook.getWorksheet('Southern Alberta')!;
     expect(sheet.rowCount).toBe(1109);
     expect(sheet.getCell('A5').value).toBe('Reference number');
     expect(sheet.getCell('A1109').value).toBe('CM-CMP-TEST-00000');

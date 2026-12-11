@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmailFixture } from './helpers/email-fixture.mjs';
+import { cartDeliveryWorkbook } from '../lib/cart-delivery-workbook';
 import { cartReportCount, cartReportEntries } from '../lib/cart-delivery-report';
 import { queueDailyBlockedCalls } from '../lib/daily-blocked-call-email.js';
 import { deliverQueuedEmails } from '../lib/email-outbox.js';
@@ -44,6 +45,19 @@ describe('cart delivery email attachment', () => {
     }
   });
 
+  it('exports each cart RPC and photo to its own regional sheet', async () => {
+    const period = { startDate: '2026-11-09', endDate: '2026-11-09' };
+    addCart('2026-11-09T13:00:00.000Z', '000007');
+    addCart('2026-11-09T14:00:00.000Z', '000008');
+    fixture.database.exec("UPDATE cart_deliveries SET registered_community='Brooks' WHERE rpc_number='000008'");
+    const snapshots = cartReportEntries(fixture.database, period);
+    const file = await cartDeliveryWorkbook(fixture.directory, snapshots, period, 10 * 1024 * 1024);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(file.content as unknown as ExcelJS.Buffer);
+    expect(book.worksheets.map(sheet => [sheet.name, sheet.getCell('F5').text, sheet.getImages().length]))
+      .toEqual([['Wood Buffalo', '000007', 1], ['Southern Alberta', '000008', 1]]);
+  });
+
   it('preserves the cart details, photo and rolling dates through a scheduled retry', async () => {
     addCart('2026-11-09T13:00:00.000Z', '000007');
     const db = fixture.database;
@@ -62,7 +76,7 @@ describe('cart delivery email attachment', () => {
     expect(message.attachments[0].filename).toBe('cart-deliveries-2026-11-09_to_2026-11-10.xlsx');
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(message.attachments[0].content);
-    const sheet = workbook.getWorksheet('Cart deliveries')!;
+    const sheet = workbook.getWorksheet('Wood Buffalo')!;
     expect(sheet.getCell('A5').text).toBe('CM-CART-000001');
     expect(sheet.getCell('B5').value).toEqual(new Date('2026-11-09T07:00:00Z'));
     expect(sheet.getCell('C5').text).toBe('Bin recovered');

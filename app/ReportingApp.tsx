@@ -6,6 +6,8 @@ import { reportingFetch } from '../lib/reporting-fetch';
 import { albertaTimeZone, edmontonDateKey, edmontonTimestamp } from '../lib/report-time';
 import type { SignedInUser } from '../lib/auth-store';
 import BlockedCallWizard from './components/BlockedCallWizard';
+import { RegionSelect, RegionTabs } from './components/ReportingRegion';
+import { REPORT_REGIONS, isReportRegion, type ReportRegion } from '../lib/report-regions';
 import LocationAutocomplete from './components/LocationAutocomplete';
 import ReportPhotoPreview from './components/ReportPhotoPreview';
 import RecordEditor from './components/RecordEditor';
@@ -56,9 +58,12 @@ function viewFromParam(value: unknown): View {
   return NAV_ITEMS.find(item => item.id === value)?.id ?? 'dashboard';
 }
 
-function viewUrl(view: View) {
+function viewUrl(view: View, region: ReportRegion) {
   const home = basePath() || '/';
-  return view === 'dashboard' ? home : `${home}?view=${view}`;
+  const params = new URLSearchParams();
+  if (view !== 'dashboard') params.set('view', view);
+  if (region !== REPORT_REGIONS[0]) params.set('region', region);
+  return params.size ? home + '?' + params : home;
 }
 
 function formatDateTime(value: string, includeYear = true) {
@@ -411,9 +416,10 @@ function RegisterWeek({ week, mode, query, revision, current, initiallyOpen, onO
 }
 
 export function RegisterView({
-  mode, revision, onCreate, onOpenRecord,
+  mode, region, revision, onCreate, onOpenRecord,
 }: {
   mode: RecordType;
+  region?: ReportRegion;
   revision: number;
   onCreate: () => void;
   onOpenRecord: OpenRecord;
@@ -429,6 +435,7 @@ export function RegisterView({
   const dateError = dateFilterError(dates);
   const params = dateFilterParams(dates);
   params.set('type', mode);
+  if (region) params.set('region', region);
   if (search.trim()) params.set('q', search.trim());
   for (const status of statusFilters) params.append('status', status);
   for (const priority of priorityFilters) params.append('priority', priority);
@@ -508,13 +515,14 @@ export function RegisterView({
   );
 }
 
-function ExportCard({ type, title, description }: { type: 'daily' | 'complaints'; title: string; description: string }) {
+function ExportCard({ type, title, description, region }: { region: ReportRegion; type: 'daily' | 'complaints'; title: string; description: string }) {
   const today = edmontonDateKey();
   const first = type === 'complaints' ? `${today.slice(0, 7)}-01` : today;
   const [dates, setDates] = useState<DateFilterValue>({ mode: first === today ? 'day' : 'range', from: first, to: today });
   const error = dateFilterError(dates);
   const params = dateFilterParams(dates);
   params.set('type', type);
+  params.set('region', region);
   const exportUrl = (format: 'xlsx' | 'csv') => appPath(`/api/export?${params}&format=${format}`);
   return (
     <article className={`panel export-card${type === 'complaints' ? ' export-card--orange' : ''}`}>
@@ -526,16 +534,16 @@ function ExportCard({ type, title, description }: { type: 'daily' | 'complaints'
       </div>
       <DateFilter value={dates} onChange={setDates} />
       <div className="export-card__footer">
-        <span>{error ? 'Choose valid dates' : 'All matching records included'}</span>
+        <span>{error ? 'Choose valid dates' : 'Excel includes both regions'}</span>
         {error ? <button className="button button--primary" type="button" disabled>Download Excel</button>
           : <a className="button button--primary" href={exportUrl('xlsx')}>Download Excel</a>}
       </div>
-      {!error ? <a className="text-button export-csv-link" href={exportUrl('csv')}>Download CSV instead</a> : null}
+      {!error ? <a className="text-button export-csv-link" href={exportUrl('csv')}>Download {region} CSV</a> : null}
     </article>
   );
 }
 
-function ExportsView() {
+function ExportsView({ region }: { region: ReportRegion }) {
   return (
     <>
       <div className="page-heading page-heading--register">
@@ -546,9 +554,9 @@ function ExportsView() {
         </div>
       </div>
       <section className="export-grid">
-        <ExportCard type="daily" title="Operational activity export"
+        <ExportCard region={region} type="daily" title="Operational activity export"
           description="Blocked calls, complaints, locations, photo references, corrective actions, and current status." />
-        <ExportCard type="complaints" title="Complaint record export"
+        <ExportCard region={region} type="complaints" title="Complaint record export"
           description="The Exhibit 7 inquiry, employee, customer, and resolution fields, with reference numbers and priority." />
       </section>
       <ReportEmailActions />
@@ -589,6 +597,7 @@ function ComplaintFormModal({
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [region, setRegion] = useState<ReportRegion | ''>('');
   const [community, setCommunity] = useState('');
   const [communitySelected, setCommunitySelected] = useState(false);
   const [customerAddress, setCustomerAddress] = useState('');
@@ -617,6 +626,7 @@ function ComplaintFormModal({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
+    if (!region) { setError('Choose a region.'); return; }
     if (!communitySelected) {
       setError('Choose a registered community from the service list.');
       return;
@@ -631,7 +641,7 @@ function ComplaintFormModal({
     const values = Object.fromEntries(new FormData(event.currentTarget).entries());
     const value = (name: string) => String(values[name] ?? '').trim();
     const payload: CreateReportRecordInput = {
-      recordType: 'complaint', occurredAt: value('occurredAt'),
+      recordType: 'complaint', region, occurredAt: value('occurredAt'),
       registeredCommunity: community, siteAddress: '', routeNumber: '', serviceType: '',
       category, categoryOtherReason: category === 'Other' ? categoryOtherReason.trim() : '',
       priority: (value('priority') || 'Normal') as CreateReportRecordInput['priority'],
@@ -672,10 +682,13 @@ function ComplaintFormModal({
             <fieldset disabled={saving}>
               <legend><span className="form-section-number" aria-hidden="true">1</span>Inquiry details</legend>
               <div className="form-grid">
+                <RegionSelect value={region} onChange={value => {
+                  setRegion(value); setCommunity(''); setCommunitySelected(false); setCustomerAddress(''); setAddressSelected(false); setError('');
+                }} />
                 <Field label="Date and time of inquiry or complaint" name="occurredAt" required><input id="occurredAt" name="occurredAt" type="datetime-local" defaultValue={edmontonTimestamp().slice(0, 16)} required /></Field>
                 <div className="form-field">
-                  <LocationAutocomplete id="registeredCommunity" label="Registered community" kind="community"
-                    value={community} selected={communitySelected} showRequired disabled={saving} placeholder="Start typing a community"
+                  <LocationAutocomplete id="registeredCommunity" region={region} label="Registered community" kind="community"
+                    value={community} selected={communitySelected} showRequired disabled={saving || !region} placeholder="Start typing a community"
                     onChange={(value, selected) => {
                       if (value !== community && addressSelected) { setCustomerAddress(''); setAddressSelected(false); }
                       setCommunity(value); setCommunitySelected(selected);
@@ -701,7 +714,7 @@ function ComplaintFormModal({
               <div className="form-grid">
                 <Field label="Customer name (optional)" name="customerName"><input id="customerName" name="customerName" type="text" /></Field>
                 <div className="form-field">
-                  <LocationAutocomplete id="customerAddress" name="customerAddress" label="Address" kind="address"
+                  <LocationAutocomplete id="customerAddress" name="customerAddress" region={region} label="Address" kind="address"
                     community={communitySelected ? community : ''} value={customerAddress} selected={addressSelected}
                     showRequired allowFreeText disabled={saving} placeholder="Search or enter the customer address"
                     hint="Choose a service address or enter the full address if it is not listed."
@@ -830,11 +843,15 @@ type ReportingAppProps = {
   reporterName?: string;
   notificationsEnabled?: boolean;
   initialView?: string | string[];
+  initialRegion?: string | string[];
 };
 
 export default function ReportingApp({
-  user = null, reporterName = user?.name || 'Local development', notificationsEnabled = false, initialView,
+  user = null, reporterName = user?.name || 'Local development', notificationsEnabled = false, initialView, initialRegion,
 }: ReportingAppProps) {
+  const [region, setRegion] = useState<ReportRegion>(isReportRegion(initialRegion) ? initialRegion : REPORT_REGIONS[0]);
+  const overviewRequest = useRef<AbortController | null>(null);
+  const [loadedRegion, setLoadedRegion] = useState<ReportRegion>();
   const [view, setView] = useState<View>(() => viewFromParam(initialView));
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [records, setRecords] = useState<ReportRecord[]>([]);
@@ -848,38 +865,49 @@ export default function ReportingApp({
   const [toast, setToast] = useState('');
 
   useEffect(() => {
-    const restoreView = () => setView(viewFromParam(new URLSearchParams(window.location.search).get('view')));
+    const restoreView = () => {
+      const params = new URLSearchParams(window.location.search);
+      const selected = params.get('region');
+      setView(viewFromParam(params.get('view')));
+      setRegion(isReportRegion(selected) ? selected : REPORT_REGIONS[0]);
+    };
     window.addEventListener('popstate', restoreView);
     return () => window.removeEventListener('popstate', restoreView);
   }, []);
 
-  function navigateToView(next: View) {
-    const href = viewUrl(next);
+  function navigateToView(next: View, selectedRegion = region) {
+    const href = viewUrl(next, selectedRegion);
+    setRegion(selectedRegion);
     if (href !== window.location.pathname + window.location.search) window.history.pushState(null, '', href);
     setView(next);
   }
 
   const loadRecords = useCallback(async () => {
+    overviewRequest.current?.abort();
+    const controller = new AbortController();
+    overviewRequest.current = controller;
     setLoading(true);
     setLoadError('');
     try {
-      const response = await reportingFetch(appPath('/api/records?view=overview'), { cache: 'no-store' });
+      const response = await reportingFetch(appPath('/api/records?' + new URLSearchParams({ view: 'overview', region })), { cache: 'no-store', signal: controller.signal });
       const result = await readApiResponse<{ records: ReportRecord[]; overview: ReportingOverview }>(response);
+      if (controller.signal.aborted) return;
+      setLoadedRegion(region);
       setRecords(result.records);
       setOverview(result.overview || EMPTY_OVERVIEW);
     } catch (error) {
-      setLoadError(apiErrorMessage(error));
+      if (!controller.signal.aborted) setLoadError(apiErrorMessage(error));
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, []);
+  }, [region]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       void loadRecords();
     });
 
-    return () => window.cancelAnimationFrame(frame);
+    return () => { window.cancelAnimationFrame(frame); overviewRequest.current?.abort(); };
   }, [loadRecords]);
 
   useEffect(() => {
@@ -901,7 +929,7 @@ export default function ReportingApp({
   function handleCreated(record: ReportRecord) {
     refreshRecords();
     if (record.recordType === 'complaint') setFormMode(null);
-    navigateToView(record.recordType === 'complaint' ? 'complaints' : 'daily');
+    navigateToView(record.recordType === 'complaint' ? 'complaints' : 'daily', record.region ?? region);
     if (record.recordType === 'complaint') setToast(`${record.referenceNumber} saved successfully.`);
   }
 
@@ -938,13 +966,13 @@ export default function ReportingApp({
           <span className="sidebar-logo-divider" aria-hidden="true" />
           <Image className="partner-logo" src={appPath('/Circular Materials Logo - Colour (1).png')} alt="Circular Materials" width={144} height={79} priority />
         </div>
-        <p className="sidebar-scope">C9 &amp; Wood Buffalo</p>
+        <p className="sidebar-scope">Wood Buffalo &amp; Southern Alberta</p>
 
         <nav id="primary-navigation" className="primary-nav" aria-label="Primary navigation">
           {NAV_ITEMS.map((item) => (
             <a
               className={`nav-item${view === item.id ? ' nav-item--active' : ''}`}
-              href={viewUrl(item.id)}
+              href={viewUrl(item.id, region)}
               key={item.id}
               onClick={event => {
                 if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -976,7 +1004,7 @@ export default function ReportingApp({
           <div className="account-controls">
             <div className="user-chip" aria-label={user ? `Signed in as ${user.name}` : 'Reporting team'}>
               <span className="user-chip__avatar">{user ? user.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase() : 'CM'}</span>
-              <span><strong>{user?.name || 'Reporting team'}</strong><small>{user?.username || 'C9 & Wood Buffalo'}</small></span>
+              <span><strong>{user?.name || 'Reporting team'}</strong><small>{user?.username || 'Wood Buffalo & Southern Alberta'}</small></span>
             </div>
             {user ? <form action={appPath('/api/auth/logout')} method="post"><button className="text-button" type="submit">Sign out</button></form> : null}
           </div>
@@ -989,6 +1017,8 @@ export default function ReportingApp({
               {notificationsEnabled ? ' Submissions also send notification emails.' : ''}
             </p>
           ) : null}
+          <RegionTabs value={region} onChange={value => navigateToView(view, value)} />
+          <div role="tabpanel" id="region-panel" aria-labelledby={`region-tab-${REPORT_REGIONS.indexOf(region)}`}>
           {loadError ? (
             <div className="load-error" role="alert">
               <span>{loadError}</span>
@@ -998,9 +1028,9 @@ export default function ReportingApp({
 
           {view === 'dashboard' ? (
             <DashboardView
-              records={records}
-              overview={overview}
-              loading={loading}
+              records={loadedRegion === region ? records : []}
+              overview={loadedRegion === region ? overview : EMPTY_OVERVIEW}
+              loading={loading || (!loadError && loadedRegion !== region)}
               onCreate={setFormMode}
               onOpenRecord={openRecord}
               onChangeView={navigateToView}
@@ -1009,7 +1039,7 @@ export default function ReportingApp({
           {view === 'daily' ? (
             <RegisterView
               mode="daily"
-              key={view}
+              key={`${view}-${region}`} region={region}
               revision={revision}
               onCreate={() => setFormMode('daily')}
               onOpenRecord={openRecord}
@@ -1018,14 +1048,15 @@ export default function ReportingApp({
           {view === 'complaints' ? (
             <RegisterView
               mode="complaint"
-              key={view}
+              key={`${view}-${region}`} region={region}
               revision={revision}
               onCreate={() => setFormMode('complaint')}
               onOpenRecord={openRecord}
             />
           ) : null}
-          {view === 'carts' ? <CartDeliveryView /> : null}
-          {view === 'exports' ? <ExportsView /> : null}
+          {view === 'carts' ? <CartDeliveryView key={region} region={region} /> : null}
+          {view === 'exports' ? <ExportsView region={region} /> : null}
+          </div>
         </div>
       </section>
 

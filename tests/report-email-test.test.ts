@@ -46,7 +46,7 @@ describe('manual blocked-call email', () => {
     expect(empty.status).toBe(200);
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(Buffer.from(await empty.arrayBuffer()) as unknown as ExcelJS.Buffer);
-    expect(workbook.getWorksheet('Cart deliveries')?.getCell('A5').text).toContain('No cart entries');
+    expect(workbook.getWorksheet('Wood Buffalo')?.getCell('A5').text).toContain('No cart entries');
     expect(smtp.send).not.toHaveBeenCalled();
     fixture.database.prepare(`INSERT INTO cart_deliveries (id,action,bin_action,registered_community,site_address,rpc_number,replaced_bin_rpc_number,recorded_at,
       recorded_by,photo_storage_key,photo_name,photo_type,photo_size,request_hash)
@@ -55,7 +55,7 @@ describe('manual blocked-call email', () => {
     const preview = await download(new Request('https://cm.test/api/test?format=cart-delivery-xlsx&' + new URLSearchParams(params)));
     expect(preview.headers.get('Content-Disposition')).toContain('cart-deliveries-2026-11-08_to_2026-11-09.xlsx');
     await workbook.xlsx.load(Buffer.from(await preview.arrayBuffer()) as unknown as ExcelJS.Buffer);
-    const sheet = workbook.getWorksheet('Cart deliveries')!;
+    const sheet = workbook.getWorksheet('Wood Buffalo')!;
     expect(sheet.getCell('C5').text).toBe('Bin replaced');
     expect(sheet.getCell('F5').text).toBe('000314');
     expect(sheet.getCell('G4').text).toBe('Old bin RPC#');
@@ -88,8 +88,8 @@ describe('manual blocked-call email', () => {
     expect((await PDFDocument.load(message.attachments[0].content)).getPageCount()).toBe(1);
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(message.attachments[1].content);
-    expect(workbook.getWorksheet('Details and photos')?.getImages()).toHaveLength(2);
-    expect(workbook.getWorksheet('Summary')?.getCell('A3').text).toContain('2026-11-09. 1 calls. 2 photos.');
+    expect(workbook.getWorksheet('Southern Alberta')?.getImages()).toHaveLength(2);
+    expect(workbook.getWorksheet('Southern Alberta')?.getCell('A3').text).toContain('2026-11-09. 1 calls. 2 photos.');
     vi.stubEnv('BLOCKED_CALL_EMAIL_TIME', '12:20');
     expect(await (await GET(request('GET'))).json()).toMatchObject({ sendAt: '12:20', automatic: { enabled: false, to: ['automatic@example.invalid'], cc: [], formats: ['pdf'] } });
   });
@@ -125,14 +125,14 @@ describe('manual blocked-call email', () => {
     expect((await PDFDocument.load(message.attachments[0].content)).getTitle()).toBe('Blocked-call report');
     const blocked = new ExcelJS.Workbook();
     await blocked.xlsx.load(message.attachments[1].content);
-    const summary = blocked.getWorksheet('Summary')!;
+    const summary = blocked.getWorksheet('Southern Alberta')!;
     expect(summary.getCell('A5').text).toBe('BLOCK-FIRST');
     expect(summary.getCell('B5').numFmt).toContain('yyyy-mm-dd');
-    expect(blocked.getWorksheet('Details and photos')?.getImages()).toHaveLength(4);
+    expect(blocked.getWorksheet('Southern Alberta')?.getImages()).toHaveLength(4);
     for (const buffer of [message.attachments[2].content, Buffer.from(await preview.arrayBuffer())]) {
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(buffer);
-      const sheet = workbook.getWorksheet('Exhibit 7 complaints')!;
+      const sheet = workbook.getWorksheet('Southern Alberta')!;
       expect(sheet.getCell('A3').text).toContain('2026-11-08 to 2026-11-10');
       expect([sheet.getCell('A6').text, sheet.getCell('A7').text]).toEqual(['COMPLAINT-last', 'COMPLAINT-first']);
       expect(sheet.actualRowCount).toBeLessThanOrEqual(7);
@@ -151,7 +151,7 @@ describe('manual blocked-call email', () => {
     expect(email.attachments.map((file: { filename: string }) => file.filename)).toEqual(['complaints-2026-11-10.xlsx']);
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(email.attachments[0].content);
-    expect(workbook.getWorksheet('Exhibit 7 complaints')?.getCell('A6').text).toContain('No records');
+    expect(workbook.getWorksheet('Southern Alberta')?.getCell('A6').text).toContain('No records');
   });
 
   it.each([
@@ -285,8 +285,8 @@ describe('manual blocked-call email', () => {
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()) as unknown as ExcelJS.Buffer);
-    expect(workbook.getWorksheet('Summary')?.getCell('A5').text).toBe('CM-DAY-20261110-TEST01');
-    expect(workbook.getWorksheet('Details and photos')?.getImages()).toHaveLength(2);
+    expect(workbook.getWorksheet('Southern Alberta')?.getCell('A5').text).toBe('CM-DAY-20261110-TEST01');
+    expect(workbook.getWorksheet('Southern Alberta')?.getImages()).toHaveLength(2);
     expect(smtp.send).not.toHaveBeenCalled();
     expect(process.env.REPORT_EMAIL_ENABLED).toBe('false');
     expect((await download(new Request('https://cm.test/api/test?format=csv'))).status).toBe(400);

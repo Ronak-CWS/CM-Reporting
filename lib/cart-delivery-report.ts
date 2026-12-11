@@ -1,9 +1,10 @@
+import { effectiveRegion } from './report-regions.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { cartReferenceNumber, type CartDelivery } from './cart-delivery.ts';
 import { edmontonTimestamp } from './report-time.ts';
 import type { ReportPeriod } from './email-report-options.ts';
 
-export type CartReportEntry = Pick<CartDelivery, 'referenceNumber' | 'action' | 'registeredCommunity' |
+export type CartReportEntry = Pick<CartDelivery, 'referenceNumber' | 'action' | 'region' | 'registeredCommunity' |
   'siteAddress' | 'rpcNumber' | 'replacedBinRpcNumber' | 'recordedAt' | 'recordedBy'> & {
     photos: { storage_key: string; content_type: string; file_name: string }[];
   };
@@ -29,6 +30,7 @@ export function cartReportCount(db: DatabaseSync, period: ReportPeriod) {
 export function cartReportEntries(db: DatabaseSync, period: ReportPeriod): CartReportEntry[] {
   const rows = db.prepare('SELECT *' + cartPeriodWhere + ' ORDER BY recorded_at, sequence').all(...bounds(period));
   return rows.map(row => ({
+    region: effectiveRegion(row.region, String(row.registered_community)),
     referenceNumber: cartReferenceNumber(Number(row.sequence)),
     action: (row.bin_action ?? row.action) as CartDelivery['action'],
     registeredCommunity: String(row.registered_community), siteAddress: String(row.site_address),

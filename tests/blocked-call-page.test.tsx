@@ -66,6 +66,7 @@ it('signs out from the final step only after confirming discard', async () => {
   render(await BlockedCallPage());
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: /A street \/ street block/ }));
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Southern Alberta');
   await user.type(screen.getByLabelText('Community'), 'Test community');
   await user.click(await screen.findByRole('option', { name: 'Test community' }));
   await user.type(screen.getByLabelText('Street name'), 'Test Street');
@@ -93,7 +94,7 @@ it('opens the standalone cart app with two screens and submits the selected acti
   const previousFetch = globalThis.fetch;
   const save = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
     const data = init!.body as FormData;
-    expect(JSON.parse(String(data.get('report')))).toMatchObject({ action: 'replaced', siteAddress: '123 Test Street',
+    expect(JSON.parse(String(data.get('report')))).toMatchObject({ action: 'replaced', region: 'Southern Alberta', siteAddress: '123 Test Street',
       rpcNumber: 'RPC00001234', replacedBinRpcNumber: '000042' });
     expect((data.get('photos') as File).name).toBe('bin.jpg');
     return Response.json({ receipt: { referenceNumber: 'CM-CART-000012' } }, { status: 201 });
@@ -115,6 +116,7 @@ it('opens the standalone cart app with two screens and submits the selected acti
   expect(newBin).toHaveProperty('required', true);
   await user.type(oldBin, '000042');
   await user.type(newBin, 'RPC00001234');
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Southern Alberta');
   await user.type(screen.getByRole('combobox', { name: 'Service address' }), '123 test');
   await user.click(await screen.findByRole('option', { name: /123 Test Street/ }));
   await user.click(screen.getByRole('button', { name: 'Next' }));
@@ -150,6 +152,7 @@ it('shows one RPC for deliveries and allows a replacement when the old label is 
   await user.selectOptions(action, 'replaced');
   expect(screen.getByLabelText('Old bin RPC# (optional)')).toHaveProperty('value', '');
   expect(screen.getByLabelText('New bin RPC#')).toHaveProperty('value', '000123');
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Southern Alberta');
   await user.type(screen.getByRole('combobox', { name: 'Service address' }), '123 test');
   await user.click(await screen.findByRole('option', { name: /123 Test Street/ }));
   await user.click(screen.getByRole('button', { name: 'Next' }));

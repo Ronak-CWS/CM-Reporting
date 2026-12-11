@@ -8,6 +8,8 @@ import type { ServiceLocation } from '../../lib/location-catalogue';
 import { PHOTO_ACCEPT, photoSelectionError } from '../../lib/photo-validation';
 import { reportingFetch } from '../../lib/reporting-fetch';
 import CartLabelScanner from './CartLabelScanner';
+import { RegionSelect } from './ReportingRegion';
+import type { ReportRegion } from '../../lib/report-regions';
 import LocationAutocomplete from './LocationAutocomplete';
 import PhotoCapture from './PhotoCapture';
 import ReportPhotoPreview from './ReportPhotoPreview';
@@ -16,6 +18,7 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
   const prefix = useId();
   const [step, setStep] = useState<1 | 2>(1);
   const heading = useRef<HTMLHeadingElement>(null);
+  const [region, setRegion] = useState<ReportRegion | ''>('');
   const [address, setAddress] = useState('');
   const [location, setLocation] = useState<ServiceLocation | null>(null);
   const [action, setAction] = useState<CartAction | ''>('');
@@ -53,6 +56,7 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
       setError(!action ? 'Choose Bin delivered or Bin replaced.' : `Enter or scan the ${deliveredBin.bin.toLowerCase()} RPC#.`);
       return;
     }
+    if (!region) { setError('Choose a region.'); return; }
     if (!location) {
       setError('Choose a service address from the list.');
       document.getElementById(addressId)?.focus();
@@ -61,7 +65,7 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
     if (step === 1) { setError(''); setStep(2); heading.current?.focus(); return; }
     if (!photo) { setError('Add a photo of the cart.'); return; }
     const details = JSON.stringify({
-      action, siteAddress: location.address, registeredCommunity: location.community, rpcNumber: rpcNumber.trim(),
+      action, region, siteAddress: location.address, registeredCommunity: location.community, rpcNumber: rpcNumber.trim(),
       replacedBinRpcNumber: action === 'replaced' ? replacedBinRpcNumber.trim() || undefined : undefined,
     });
     if (previous.current?.details !== details || previous.current.file !== photo.file) {
@@ -88,7 +92,7 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
   }
 
   function reset() {
-    setStep(1); setReceipt(''); setAction(''); setAddress(''); setLocation(null); setRpcNumber(''); setReplacedBinRpcNumber(''); setError('');
+    setStep(1); setReceipt(''); setAction(''); setRegion(''); setAddress(''); setLocation(null); setRpcNumber(''); setReplacedBinRpcNumber(''); setError('');
   }
 
   function exit() {
@@ -126,9 +130,10 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
               </select></div>
             {action && <>
               <CartLabelScanner fields={rpcFields} disabled={saving} photoUrl={photo?.url} />
+              <RegionSelect value={region} onChange={value => { setRegion(value); setAddress(''); setLocation(null); setError(''); }} />
               <div className="form-field">
-                <LocationAutocomplete id={addressId} label="Service address" kind="location" value={address} selected={!!location}
-                  disabled={saving} showRequired placeholder="Search for a service address" hint="Search by street address or community."
+                <LocationAutocomplete id={addressId} region={region} label="Service address" kind="location" value={address} selected={!!location}
+                  disabled={saving || !region} showRequired placeholder="Search for a service address" hint="Search by street address or community."
                   onChange={(value, selected) => { setAddress(value); if (!selected) setLocation(null); }}
                   onSelectLocation={selected => { setLocation(selected); setAddress(`${selected.address}, ${selected.community}`); setError(''); }} />
               </div>

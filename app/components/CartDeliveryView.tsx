@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReportRegion } from '../../lib/report-regions';
 import { useState } from 'react';
 import { CART_ACTION_LABELS, type CartDelivery } from '../../lib/cart-delivery';
 import { useRecordPage } from '../../lib/use-record-page';
@@ -13,9 +14,9 @@ function recordedTime(value: string) {
   return date.toLocaleString('en-CA', { timeZone: albertaTimeZone(date), dateStyle: 'medium', timeStyle: 'short' });
 }
 
-export default function CartDeliveryView() {
+export default function CartDeliveryView({ region }: { region?: ReportRegion } = {}) {
   const [search, setSearch] = useState('');
-  const query = new URLSearchParams(search.trim() ? { q: search.trim() } : {}).toString();
+  const query = new URLSearchParams({ ...(search.trim() ? { q: search.trim() } : {}), ...(region ? { region } : {}) }).toString();
   const page = useRecordPage<CartDelivery>(query, 0, true, '/api/cart-deliveries');
 
   return <div className="cart-page">

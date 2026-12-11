@@ -123,7 +123,7 @@ describe('daily blocked-call schedule', () => {
       for (const [index, id] of [first, next].entries()) {
         const workbook = new ExcelJS.Workbook();
         await workbook.xlsx.load(send.mock.calls[index][0].attachments[0].content);
-        const sheet = workbook.getWorksheet('Exhibit 7 complaints')!;
+        const sheet = workbook.getWorksheet('Southern Alberta')!;
         expect(sheet.getCell('A6').text).toBe('TEST-' + id);
         expect(sheet.getCell('A7').text).toBe('');
         if (index === 0) expect(sheet.getCell('J6').text).toBe('At scheduled time');

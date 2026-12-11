@@ -8,9 +8,9 @@ import { reportEmailsEnabled } from '../lib/smtp-config.js';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ view?: string | string[] }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ view?: string | string[]; region?: string | string[] }> }) {
   const request = new Request('http://localhost/', { headers: await headers() });
   if (accessFailure(request)) redirect(`${publicOrigin()}${appPath('/login')}`);
-  const { view } = await searchParams;
-  return <ReportingApp user={signedInUser(request)} reporterName={reportAuthorName(request)} notificationsEnabled={reportEmailsEnabled()} initialView={view} />;
+  const { view, region } = await searchParams;
+  return <ReportingApp user={signedInUser(request)} reporterName={reportAuthorName(request)} notificationsEnabled={reportEmailsEnabled()} initialView={view} initialRegion={region} />;
 }

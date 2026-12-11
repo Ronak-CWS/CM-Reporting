@@ -49,10 +49,11 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-async function openForm() {
+async function openForm(selectRegion = true) {
   render(<ReportingApp user={{ tenantId: '11111111-2222-3333-4444-555555555555', objectId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', name: 'Test Staff', username: 'staff@example.invalid' }} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Log complaint' }));
+  if (selectRegion) await user.selectOptions(screen.getByRole('combobox', { name: 'Region' }), 'Southern Alberta');
   return user;
 }
 function fillRequiredDetails() {
@@ -70,6 +71,23 @@ async function selectCommunity(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('complaint community selection', () => {
+  it('requires a region and clears the selected community and address after a region change', async () => {
+    const user = await openForm(false);
+    const region = screen.getByRole('combobox', { name: 'Region' });
+    const community = screen.getByRole('combobox', { name: 'Registered community' });
+    expect(region).toHaveProperty('required', true);
+    expect(region).toHaveProperty('value', '');
+    expect(community).toHaveProperty('disabled', true);
+    await user.selectOptions(region, 'Southern Alberta');
+    await selectCommunity(user);
+    const address = screen.getByLabelText(/^Address/);
+    await user.type(address, '123');
+    await user.click(await screen.findByRole('option', { name: '123 Test Street' }));
+    await user.selectOptions(region, 'Wood Buffalo');
+    expect(community).toHaveProperty('value', '');
+    expect(address).toHaveProperty('value', '');
+  });
+
   it('suggests addresses from the selected community and submits the chosen address', async () => {
     const user = await openForm();
     fillRequiredDetails();
@@ -80,7 +98,7 @@ describe('complaint community selection', () => {
     await user.click(await screen.findByRole('option', { name: '123 Test Street' }));
     await user.click(screen.getByRole('button', { name: 'Save complaint' }));
     await waitFor(() => expect(submitted).toHaveLength(1));
-    expect(submitted[0]).toMatchObject({ registeredCommunity: 'Test community', customerAddress: '123 Test Street' });
+    expect(submitted[0]).toMatchObject({ region: 'Southern Alberta', registeredCommunity: 'Test community', customerAddress: '123 Test Street' });
   });
   it('clears a selected service address when its community changes', async () => {
     const user = await openForm();

@@ -24,21 +24,38 @@ describe('compact blocked-call comparison reports', () => {
     const [excel] = await dailyBlockedCallWorkbook(fixture.database, fixture.directory, ids, '2026-11-10');
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(excel.content as unknown as ExcelJS.Buffer);
-    const summary = workbook.getWorksheet('Summary')!;
-    const details = workbook.getWorksheet('Details and photos')!;
-    expect(summary.rowCount).toBe(34);
+    expect(workbook.worksheets.map(sheet => sheet.name)).toEqual(['Wood Buffalo', 'Southern Alberta']);
+    const summary = workbook.getWorksheet('Southern Alberta')!;
+    expect(workbook.getWorksheet('Wood Buffalo')!.getImages()).toHaveLength(0);
     expect(summary.autoFilter).toBe('A4:H34');
     expect(summary.getCell('B5').value).toBeInstanceOf(Date);
-    expect(details.getImages()).toHaveLength(60);
+    expect(summary.getImages()).toHaveLength(60);
     const references = new Set();
     for (let index = 5; index <= 34; index++) {
       const value = summary.getCell(`A${index}`).value as ExcelJS.CellHyperlinkValue;
       references.add(value.text);
-      expect(details.getCell(value.hyperlink.split('!')[1]).value).toBe(value.text);
+      expect(summary.getCell(value.hyperlink.split('!')[1]).value).toBe(value.text);
     }
     expect(references.size).toBe(30);
     expect(excel.content.length).toBeLessThan(5 * 1024 * 1024);
   }, 90000);
+
+  it('keeps each reference, photo and evidence link on the worksheet for its region', async () => {
+    fixture = await createEmailFixture(await mkdtemp(path.join(tmpdir(), 'cm-regional-evidence-')));
+    const northId = await cloneEmailFixtureReport(fixture, { reference_number: 'NORTH', registered_community: '', employee_title: 'Geotab camera import' });
+    const [file] = await dailyBlockedCallWorkbook(fixture.database, fixture.directory, [fixture.id, northId], '2026-11-10');
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(file.content as unknown as ExcelJS.Buffer);
+    for (const [region, reference] of [['Wood Buffalo', 'NORTH'], ['Southern Alberta', 'CM-DAY-20261110-TEST01']]) {
+      const sheet = book.getWorksheet(region)!;
+      const link = sheet.getCell('A5').value as ExcelJS.CellHyperlinkValue;
+      expect(link.text).toBe(reference);
+      expect(link.hyperlink).toMatch(new RegExp("^#'" + region + "'!A[0-9]+$"));
+      expect(sheet.getCell(link.hyperlink.split('!')[1]).text).toBe(reference);
+      expect(sheet.getImages()).toHaveLength(2);
+      expect(sheet.autoFilter).toBe('A4:H5');
+    }
+  });
 
   it('preserves long notes, all six photos and original evidence; rejects an outside date or missing photo', async () => {
     fixture = await createEmailFixture(await mkdtemp(path.join(tmpdir(), 'cm-report-workbook-')), { photoCount: 6, longDescription: true });
@@ -46,7 +63,7 @@ describe('compact blocked-call comparison reports', () => {
     const [excel] = await dailyBlockedCallWorkbook(database, directory, [id], '2026-11-10');
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(excel.content as unknown as ExcelJS.Buffer);
-    const details = workbook.getWorksheet('Details and photos')!;
+    const details = workbook.getWorksheet('Southern Alberta')!;
     expect(details.getImages()).toHaveLength(6);
     const texts: string[] = [];
     details.eachRow((row) => {

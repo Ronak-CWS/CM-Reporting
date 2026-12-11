@@ -57,7 +57,7 @@ it('exports all 234 high-detail photos in PDF and Excel above the old 5 MiB cap'
   expect(excel.content.length).toBeLessThanOrEqual(20 * 1024 * 1024);
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(excel.content as unknown as ExcelJS.Buffer);
-  expect(workbook.getWorksheet('Summary')?.rowCount).toBe(238);
-  expect(workbook.getWorksheet('Details and photos')?.getImages()).toHaveLength(234);
+  expect(workbook.getWorksheet('Southern Alberta')?.autoFilter).toBe('A4:H238');
+  expect(workbook.getWorksheet('Southern Alberta')?.getImages()).toHaveLength(234);
   expect(await readFile(privatePhotoPath(directory, keys[0]))).toEqual(original);
 }, 120000);

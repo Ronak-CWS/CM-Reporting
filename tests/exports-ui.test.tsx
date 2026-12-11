@@ -28,6 +28,31 @@ it('opens a bookmarked sidebar section and restores it on Back', async () => {
   await waitFor(() => expect(exports.getAttribute('aria-current')).toBe('page'));
 });
 
+it('keeps the selected region across the dashboard, registers, exports and browser history', async () => {
+  render(<ReportingApp />);
+  const user = userEvent.setup();
+  const north = screen.getByRole('tab', { name: 'Wood Buffalo' });
+  const south = screen.getByRole('tab', { name: 'Southern Alberta' });
+  expect(north.getAttribute('aria-selected')).toBe('true');
+  north.focus();
+  await user.keyboard('{ArrowRight}');
+  expect(south.getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement).toBe(south);
+  const requested = () => vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url), 'http://localhost'));
+  await waitFor(() => expect(requested().some(url => url.searchParams.get('view') === 'overview' && url.searchParams.get('region') === 'Southern Alberta')).toBe(true));
+  const nav = within(screen.getByRole('navigation', { name: 'Primary navigation' }));
+  await user.click(nav.getByRole('link', { name: 'Complaints' }));
+  await waitFor(() => expect(requested().some(url => url.searchParams.get('groupBy') === 'week' && url.searchParams.get('region') === 'Southern Alberta')).toBe(true));
+  await user.click(nav.getByRole('link', { name: 'Cart Delivery' }));
+  await waitFor(() => expect(requested().some(url => url.pathname.endsWith('/cart-deliveries') && url.searchParams.get('region') === 'Southern Alberta')).toBe(true));
+  await user.click(nav.getByRole('link', { name: 'Exports' }));
+  expect(screen.getAllByRole('link', { name: 'Download Southern Alberta CSV' })).toHaveLength(2);
+  expect(new URL(window.location.href).searchParams.get('region')).toBe('Southern Alberta');
+  await user.click(north);
+  window.history.back();
+  await waitFor(() => expect(south.getAttribute('aria-selected')).toBe('true'));
+});
+
 describe('export date controls', () => {
   it.each(['Operational activity export', 'Complaint record export'])('blocks invalid ranges and re-enables a corrected %s', async (title) => {
     render(<ReportingApp />);

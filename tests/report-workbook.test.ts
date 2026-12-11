@@ -19,7 +19,8 @@ async function read(type: 'complaints' | 'daily', records: ReportRecord[]) {
   const bytes = await reportWorkbook(type, records, '2026-10-04', '2026-10-04');
   const book = new ExcelJS.Workbook();
   await book.xlsx.load(bytes.buffer as ArrayBuffer);
-  return book.worksheets[0];
+  expect(book.worksheets.map(sheet => sheet.name)).toEqual(['Wood Buffalo', 'Southern Alberta']);
+  return book.getWorksheet('Southern Alberta')!;
 }
 
 describe('formatted workbooks', () => {

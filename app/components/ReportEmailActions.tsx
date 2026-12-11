@@ -154,7 +154,7 @@ export default function ReportEmailActions() {
     <div className="report-email-actions__heading">
       <span className="export-card__mark"><AppIcon name="mail" /></span>
       <div><h2 id="email-report-title">Email reporting</h2>
-        <p className="report-email-actions__intro">Choose which reports to include in one email.</p></div>
+        <p className="report-email-actions__intro">Email reports cover both regions. Excel attachments have one worksheet per region.</p></div>
     </div>
     {settings ? <>
       <form onSubmit={(event) => { event.preventDefault(); void sendManually(); }} aria-busy={sending} aria-label="Manual email">

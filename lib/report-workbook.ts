@@ -1,3 +1,4 @@
+import { effectiveRegion, REPORT_REGIONS, type ReportRegion } from './report-regions.ts';
 import ExcelJS from 'exceljs';
 import { reportDescription } from './report-description.ts';
 import { edmontonTimestamp } from './report-time.ts';
@@ -72,13 +73,9 @@ function excelDate(value: string): Date | string {
   return Number.isFinite(date.getTime()) ? date : value;
 }
 
-export async function reportWorkbook(type: ExportType, records: ReportRecord[], from: string, to: string) {
-  const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'Collective Waste Solutions';
-  workbook.created = new Date();
-  workbook.title = type === 'complaints' ? 'CM Reporting | Exhibit 7 complaints' : 'CM Reporting | Daily summary';
+function addRegisterSheet(workbook: ExcelJS.Workbook, region: ReportRegion, type: ExportType, records: ReportRecord[], from: string, to: string) {
   const columns = type === 'complaints' ? complaintColumns : dailyColumns;
-  const sheet = workbook.addWorksheet(type === 'complaints' ? 'Exhibit 7 complaints' : 'Daily summary', {
+  const sheet = workbook.addWorksheet(region, {
     properties: { defaultRowHeight: 24, tabColor: { argb: 'FF078494' } },
     views: [{ state: 'frozen', xSplit: 1, ySplit: 5, topLeftCell: 'B6', showGridLines: false }],
     pageSetup: { orientation: 'landscape', paperSize: 9, scale: 85, printTitlesRow: '1:5',
@@ -137,5 +134,17 @@ export async function reportWorkbook(type: ExportType, records: ReportRecord[], 
     sheet.getRow(6).height = 32;
   }
   sheet.headerFooter.oddFooter = '&LCM Reporting&CPage &P of &N&RCollective Waste Solutions';
+}
+
+export async function reportWorkbook(type: ExportType, records: ReportRecord[], from: string, to: string, activeRegion?: ReportRegion) {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'Collective Waste Solutions';
+  workbook.created = new Date();
+  workbook.title = type === 'complaints' ? 'CM Reporting | Exhibit 7 complaints' : 'CM Reporting | Daily summary';
+  workbook.views = [{ x: 0, y: 0, width: 16000, height: 9000, visibility: 'visible', firstSheet: 0, activeTab: activeRegion === 'Southern Alberta' ? 1 : 0 }];
+  for (const region of REPORT_REGIONS) {
+    const matches = records.filter(record => effectiveRegion(record.region, record.registeredCommunity, record.employeeTitle) === region);
+    addRegisterSheet(workbook, region, type, matches, from, to);
+  }
   return new Uint8Array(await workbook.xlsx.writeBuffer());
 }

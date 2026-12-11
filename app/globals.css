@@ -1804,6 +1804,10 @@ a.button {
   margin: 0;
 }
 
+.report-region-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--slate-200); margin-bottom: 22px; }
+.report-region-tabs button { padding: 10px 14px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--slate-500); cursor: pointer; font: inherit; }
+.report-region-tabs button[aria-selected="true"] { border-bottom-color: var(--teal-700); color: var(--teal-700); font-weight: 700; }
+
 .cart-page { display: grid; gap: 22px; }
 .cart-page .page-heading { margin: 0; }
 .cart-entry, .cart-register { min-width: 0; padding: clamp(16px, 3vw, 30px); }

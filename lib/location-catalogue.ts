@@ -4,6 +4,34 @@ export interface LocationSuggestions<T = string> { options: T[]; hasMore: boolea
 
 function key(value: string) { return value.trim().toLocaleLowerCase('en-CA'); }
 
+const streetTypes = new Map(Object.entries({
+  st: 'street', rd: 'road', ave: 'avenue', dr: 'drive', cres: 'crescent', blvd: 'boulevard',
+  pl: 'place', ct: 'court', ln: 'lane', trl: 'trail', ter: 'terrace',
+}));
+
+function civicKey(value: string) {
+  return key(value).replace(/\s+/g, ' ').replace(/\s*,\s*/g, ', ')
+    .replace(/\b([a-z]+)\.?(?=(?: (?:n[ew]?|s[ew]?|e|w|north|south|east|west))?(?: \([^()]+\))?(?:,|$))/g,
+      (original, word: string) => streetTypes.get(word) ?? original);
+}
+
+// Peel the province and postal code off the right so a unit or site name containing a comma stays intact.
+function mailingAddress(value: string) {
+  const text = value.trim();
+  const province = /(?:,\s*|\s+)(?:AB|Alberta)\b(?:[\s,]+[a-z]\d[a-z]\s?\d[a-z]\d)?(?:[\s,]+Canada)?$/i.exec(text);
+  if (!province) return null;
+  const civicAndCity = text.slice(0, province.index);
+  const comma = civicAndCity.lastIndexOf(',');
+  if (comma < 0) return null;
+  const address = civicAndCity.slice(0, comma).trim();
+  const community = civicAndCity.slice(comma + 1).trim();
+  return address && community ? { address, community } : null;
+}
+
+function suggestions<T>(matches: T[]): LocationSuggestions<T> {
+  return { options: matches.slice(0, 25), hasMore: matches.length > 25 };
+}
+
 const fortMcMurray = 'Fort McMurray';
 const mergedLocalities = new Map([
   ['gregoire lake estates', 'Gregoire Lake Estates'],
@@ -40,10 +68,33 @@ export function createLocationCatalogue(rows: ServiceLocation[]) {
     locations.set(JSON.stringify([id, key(address)]), { community: community.label, address, street });
   }
   const sort = (values: Iterable<string>) => [...values].sort((a, b) => a.localeCompare(b, 'en-CA', { numeric: true }));
+  function indexLabels(labels: Map<string, string>) {
+    const sorted = sort(labels.values());
+    const equivalents = new Map<string, string[]>();
+    for (const label of sorted) {
+      const id = civicKey(label);
+      const group = equivalents.get(id);
+      if (group) group.push(label);
+      else equivalents.set(id, [label]);
+    }
+    return { sorted, matches(value: string) {
+      const exact = labels.get(key(value));
+      return exact ? [exact] : equivalents.get(civicKey(value)) ?? [];
+    } };
+  }
   const communityLabels = sort([...communities.values()].map((community) => community.label));
   const lists = new Map([...communities].map(([id, community]) => [id, {
-    addresses: sort(community.addresses.values()), streets: sort(community.streets.values()),
+    addresses: indexLabels(community.addresses), streets: indexLabels(community.streets),
   }]));
+  function matchingLabels(kind: 'address' | 'street', community: string, value: string, mailing = mailingAddress(value)) {
+    const index = lists.get(communityKey(community))?.[kind === 'street' ? 'streets' : 'addresses'];
+    if (!index) return [];
+    const direct = index.matches(locationLabel(value, community));
+    if (direct.length || !mailing) return direct;
+    if (communityKey(mailing.community) !== communityKey(community)) return [];
+    if (mergedLocalities.has(key(community)) && key(community) !== key(mailing.community)) return [];
+    return index.matches(locationLabel(mailing.address, mailing.community));
+  }
   const searchableLocations = [...locations.values()]
     .sort((a, b) => a.address.localeCompare(b.address, 'en-CA', { numeric: true }) || a.community.localeCompare(b.community, 'en-CA'))
     .map((location) => ({ location, text: key(`${location.address} ${location.community} ${location.community === fortMcMurray ? fortMacAliases.join(' ') : ''}`) }));
@@ -57,33 +108,45 @@ export function createLocationCatalogue(rows: ServiceLocation[]) {
       const tokens = key(query).split(/\s+/).filter(Boolean);
       if (!tokens.length) return { options: [], hasMore: false };
       const matches: ServiceLocation[] = [];
+      const mailing = mailingAddress(query);
+      if (mailing) {
+        for (const label of matchingLabels('address', mailing.community, query, mailing)) {
+          const row = locations.get(JSON.stringify([communityKey(mailing.community), key(label)]));
+          if (row && (scope === 'pickup' || row.street)) matches.push(row);
+        }
+        return suggestions(matches);
+      }
       for (const { location, text } of searchableLocations) {
         if (scope === 'street' && !location.street) continue;
         if (tokens.every((token) => text.includes(token))) matches.push(location);
         if (matches.length === 26) break;
       }
-      return { options: matches.slice(0, 25), hasMore: matches.length > 25 };
+      return suggestions(matches);
     },
     search(kind: LocationKind, query: string, community = ''): LocationSuggestions {
-      const list = kind === 'community' ? communityLabels : lists.get(communityKey(community))?.[kind === 'street' ? 'streets' : 'addresses'] || [];
+      const list = kind === 'community' ? communityLabels : lists.get(communityKey(community))?.[kind === 'street' ? 'streets' : 'addresses'].sorted || [];
       const tokens = key(query).split(/\s+/).filter(Boolean);
-      const matches: string[] = [];
+      const mailing = kind === 'community' ? null : mailingAddress(query);
+      const exact = kind !== 'community' && tokens.length ? matchingLabels(kind, community, query, mailing) : [];
+      if (mailing) return suggestions(exact);
+      const matches = [...exact];
       const locality = mergedLocalities.get(key(community));
       for (const value of list) {
+        if (exact.includes(value)) continue;
         if (kind !== 'community' && locality && !value.endsWith(` (${locality})`)) continue;
         const aliases = kind === 'community' && value === fortMcMurray ? [...fortMacAliases, ...mergedLocalities.values()] : [];
         const labels = [value, ...aliases].map(key);
         if (labels.some((label) => tokens.every((token) => label.includes(token)))) matches.push(value);
-        if (matches.length === 26) break;
+        if (matches.length >= 26) break;
       }
-      return { options: matches.slice(0, 25), hasMore: matches.length > 25 };
+      return suggestions(matches);
     },
     resolve(scope: 'pickup' | 'street', communityName: string, location: string) {
       const community = communities.get(communityKey(communityName));
       if (!community) return null;
       // Older open forms can still submit their original rural community/location pair.
-      const siteAddress = (scope === 'street' ? community.streets : community.addresses).get(key(locationLabel(location, communityName)));
-      return siteAddress ? { registeredCommunity: community.label, siteAddress } : null;
+      const matches = matchingLabels(scope === 'street' ? 'street' : 'address', communityName, location);
+      return matches.length === 1 ? { registeredCommunity: community.label, siteAddress: matches[0] } : null;
     },
   };
 }

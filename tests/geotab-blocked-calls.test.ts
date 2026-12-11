@@ -57,7 +57,10 @@ function geotabFixture() {
     expect(String(url)).toBe('https://my123.geotab.com/apiv1');
     expect(params.credentials.sessionId).toBe('fixture');
     const { search, typeName } = params;
-    if (method === 'GetAddresses') return json([{ streetNumber: '123', streetName: 'Test Street', city: 'Test community' }]);
+    if (method === 'GetAddresses') return json([{
+      streetNumber: '123', streetName: 'Test St', street: '123 Test St', city: 'Test community',
+      formattedAddress: '123 Test St, Test community, AB T1A 1A1, Canada',
+    }]);
     switch (typeName) {
       case 'Rule': return json(flags.missingButtonRule && search.name === BLOCKED_CALL_RULES[0] ? [] : [{ name: search.name, id: 'rule' + BLOCKED_CALL_RULES.indexOf(search.name) }]);
       case 'ExceptionEvent': {

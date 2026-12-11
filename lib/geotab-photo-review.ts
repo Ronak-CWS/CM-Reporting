@@ -40,7 +40,7 @@ export function photoReviewer(model = process.env.CM_GEOTAB_VISION_MODEL?.trim()
       if (typeof reply?.message?.content !== 'string') return null;
       content = reply.message.content;
     } catch {
-      // Keep the rest of the batch available for dispatch if the local model is offline.
+      // Use the import fallback for the rest of this batch if the local model is offline.
       unavailable = true;
       return null;
     }

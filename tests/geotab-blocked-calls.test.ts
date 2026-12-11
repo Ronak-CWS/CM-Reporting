@@ -97,7 +97,7 @@ describe('Geotab blocked calls', () => {
       message: { content: JSON.stringify({ clear: true, scope: 'pickup', reason: 'obstruction', evidence }) },
     }));
     const review = photoReviewer('vision-fixture', modelRequest);
-    expect(await syncGeotabBlockedCalls(now, client, download, review)).toEqual({ created: 1, waiting: 1, failed: 0, dispatchReview: 0 });
+    expect(await syncGeotabBlockedCalls(now, client, download, review)).toEqual({ created: 1, waiting: 1, failed: 0, placement: 0 });
     expect(modelRequest).toHaveBeenCalledTimes(1);
     const [url, init] = modelRequest.mock.calls[0];
     expect(String(url)).toMatch(/^http:\/\/127\.0\.0\.1:/);
@@ -115,16 +115,18 @@ describe('Geotab blocked calls', () => {
     expect(db.prepare("SELECT state FROM geotab_blocked_events WHERE exception_id='ex1'").get()?.state).toBe('waiting for auxiliary_3');
     db.prepare("UPDATE report_records SET issue_description='Office correction' WHERE id=?").run(first.id);
     flags.sideReady = true;
-    expect(await syncGeotabBlockedCalls(now, client, download, uncertain)).toMatchObject({ created: 1, waiting: 0, dispatchReview: 1 });
+    expect(await syncGeotabBlockedCalls(now, client, download, uncertain)).toMatchObject({ created: 1, waiting: 0, placement: 1 });
     expect(await syncGeotabBlockedCalls(now, client, download, uncertain)).toMatchObject({ created: 0, waiting: 0 });
     const after = await listReportRecords();
     expect(after).toHaveLength(2);
     expect(after[0].issueDescription).toBe('Office correction');
-    expect(after[1]).toMatchObject({ status: 'Open', blockage: { reasonLabel: 'Dispatch review needed', reasonCode: '' } });
+    expect(after[1]).toMatchObject({ status: 'Open', region: 'Wood Buffalo', rootCause: 'Placement', blockage: { reasonLabel: 'Placement', reasonCode: 'placement' } });
+    expect(after[1].issueDescription).toContain('Reason: Placement.');
+    expect(after[1].blockage?.notes).not.toContain('Extension 3 side photo:');
     const dispatchEdit = await updateRecordFields(after[1].id, after[1].updatedAt, { reasonCode: 'bin_spacing' });
     expect(dispatchEdit.rootCause).toBe('Bin spacing');
     expect(dispatchEdit.issueDescription).toContain('Reason: Bin spacing.');
-    expect(dispatchEdit.issueDescription).not.toContain('Dispatch review needed');
+    expect(dispatchEdit.issueDescription).not.toContain('Reason: Placement.');
     expect(requests).toEqual(['https://images.example/cam0/road','https://images.example/cam0/auxiliary_3','https://images.example/cam1/road','https://images.example/cam1/auxiliary_3']);
   });
 
@@ -145,7 +147,7 @@ describe('Geotab blocked calls', () => {
     for (const report of reports) expect(report).toMatchObject({ status: 'Resolved', resolutionDescription: WEEKLY_RESOLUTION });
   });
 
-  it('uses dispatch review for uncertain, invalid, or unavailable model results', async () => {
+  it('leaves uncertain, invalid, and unavailable assessments to the Placement fallback', async () => {
     const sidePhoto = { fileName: 'Side camera - extension 3.jpg', contentType: 'image/jpeg', bytes: sideJpg.slice().buffer };
     for (const answer of [{ clear: false, reason: 'obstruction' }, { clear: true, reason: 'invented' }, { clear: true, reason: 'bin_spacing', evidence: 'Too close' }, { clear: true, reason: 'oops_tag', evidence: 'Paper' }, { clear: true, reason: 'obstruction', evidence: '' }]) {
       const review = photoReviewer('fixture', async () => Response.json({ message: { content: JSON.stringify({ scope: 'pickup', ...answer }) } }));
@@ -283,7 +285,7 @@ describe('nightly blocked-call lifecycle', () => {
 
   it('runs once after the configured wall time, including after a restart, and ages records during an outage', async () => {
     vi.stubEnv('CM_BLOCKED_CALL_NIGHTLY_TIME','01:00');
-    const sync = vi.fn(async () => ({ created:0, waiting:0, failed:0, dispatchReview:0 }));
+    const sync = vi.fn(async () => ({ created:0, waiting:0, failed:0, placement:0 }));
     const due = new Date('2026-12-09T07:00:00Z');
     expect(await runNightlyIfDue(new Date(+due - 1), sync)).toBeUndefined();
     const results = await Promise.all([runNightlyIfDue(due,sync), runNightlyIfDue(due,sync)]);
@@ -338,7 +340,7 @@ describe('independent blocked-call and complaint retention', () => {
     expect(getLocalStorage().sqlite.prepare('SELECT id FROM report_records ORDER BY id').all().map(row => row.id))
       .toEqual(['call-today', 'complaint-yesterday']);
     expect(await runNightlyIfDue(time)).toBeUndefined();
-    const cameraSync = vi.fn(async () => ({ created: 0, waiting: 0, failed: 0, dispatchReview: 0 }));
+    const cameraSync = vi.fn(async () => ({ created: 0, waiting: 0, failed: 0, placement: 0 }));
     await runNightlyIfDue(time, cameraSync);
     expect(cameraSync).toHaveBeenCalledOnce();
     expect(await runNightlyIfDue(time, cameraSync)).toBeUndefined();

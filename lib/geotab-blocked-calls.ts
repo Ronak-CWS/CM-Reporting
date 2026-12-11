@@ -39,7 +39,7 @@ function makeReport(trigger: Trigger, vehicle: string, driver: string, location:
     gps && `Event GPS: ${gps}.`, !approved && 'The service address was unverified at import.',
     assessment && 'Extension 3 side photo: ' + assessment.evidence,
   ].filter(Boolean).join(' ');
-  const blockage = { scope, reasonCode: assessment?.reasonCode || '', reasonLabel: assessment?.reasonLabel || 'Dispatch review needed',
+  const blockage = { scope, reasonCode: assessment?.reasonCode ?? 'placement', reasonLabel: assessment?.reasonLabel ?? 'Placement',
     notes, streetFrom: '', streetTo: '', vehiclePlates: '' };
   const occurredAt = edmontonTimestamp(new Date(trigger.occurredAt));
   const resolved = occurredAt.slice(0,10) < weekStart;
@@ -49,7 +49,7 @@ function makeReport(trigger: Trigger, vehicle: string, driver: string, location:
     employeeName: driver || 'Geotab', employeeTitle: 'Geotab camera import', priority: 'Normal',
     contactMedium: '', customerName: '', customerAddress: '', customerContactInformation: '',
     issueDescription: describeBlockage(siteAddress, blockage),
-    rootCause: assessment?.reasonLabel || '', correctiveAction: '', assignedTo: '', resolutionDueAt: '',
+    rootCause: blockage.reasonLabel, correctiveAction: '', assignedTo: '', resolutionDueAt: '',
     status: resolved ? 'Resolved' : 'Open', resolvedAt: resolved ? edmontonTimestamp(now) : '',
     resolutionDescription: resolved ? AUTO_RESOLUTION : '',
     blockage,
@@ -70,7 +70,7 @@ export async function syncGeotabBlockedCalls(now: Date, client = geotabClient(),
   const saved = db.prepare('SELECT 1 FROM report_records WHERE id=?');
   const mark = db.prepare("UPDATE geotab_blocked_events SET state=? WHERE report_id=? AND state<>'imported'");
   const pending: { trigger: Trigger; id: string }[] = [];
-  const counts = { created: 0, waiting: 0, failed: 0, dispatchReview: 0 };
+  const counts = { created: 0, waiting: 0, failed: 0, placement: 0 };
   const triggers = await client.triggers(from, now, rule => {
     console.error('Could not read Geotab blocked-call rule: ' + rule);
     counts.failed++;
@@ -114,7 +114,7 @@ export async function syncGeotabBlockedCalls(now: Date, client = geotabClient(),
       await createReportRecord(makeReport(trigger, vehicle, driver, location, assessment, now, openFrom), [roadPhoto, sidePhoto], id);
       mark.run('imported', id);
       counts.created++;
-      if (!assessment) counts.dispatchReview++;
+      if (!assessment) counts.placement++;
     } catch {
       if (saved.get(id)) { mark.run('imported', id); continue; }
       mark.run('retry: ' + step, id);

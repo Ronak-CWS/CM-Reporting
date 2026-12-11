@@ -37,7 +37,7 @@ export async function runNightlyIfDue(now = new Date(), sync: typeof syncFleet |
     const imports = sync ? await sync(now) : null;
     completed = !imports?.failed && !maintenance.deferred && !maintenance.filesPending;
     console.info(`Nightly reporting maintenance ${day}: ${maintenance.resolved} blocked calls resolved, ${maintenance.blockedCallsDeleted} blocked calls deleted, ${maintenance.complaintsDeleted} complaints deleted, ${maintenance.deferred} records deferred, ${maintenance.filesPending} photo removals pending.`);
-    if (imports) console.info(`Geotab: ${imports.created} imported, ${imports.dispatchReview} need dispatch review, ${imports.waiting} waiting for camera evidence, ${imports.failed} awaiting retry.`);
+    if (imports) console.info(`Geotab: ${imports.created} imported, ${imports.placement} assigned Placement, ${imports.waiting} waiting for camera evidence, ${imports.failed} awaiting retry.`);
     return { maintenance, imports };
   } finally {
     clearInterval(heartbeat);

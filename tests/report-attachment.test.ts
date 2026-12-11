@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
-import { PDFDocument, PDFName, PDFDict, PDFRawStream } from 'pdf-lib';
+import { PDFDocument, PDFPage, PDFName, PDFDict, PDFRawStream } from 'pdf-lib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { blockedCallAttachments, dailyBlockedCallAttachments, emailPhoto } from '../lib/report-attachment.js';
 import { deliverQueuedEmails } from '../lib/email-outbox.js';
@@ -49,7 +49,7 @@ describe('blocked-call PDF attachment', () => {
     for (let index = 1; index < 9; index++) ids.push(await cloneEmailFixtureReport(current, { reference_number: `CM-LAYOUT-${index + 1}` }));
     const [attachment] = await dailyBlockedCallAttachments(database, directory, ids, '2026-11-10');
     const pdf = await PDFDocument.load(attachment.content);
-    expect(pdf.getPageCount()).toBe(3);
+    expect(pdf.getPageCount()).toBe(4);
     const counts = pdf.getPages().map((page) => {
       expect(page.getSize()).toEqual({ width: 612, height: 792 });
       const objects = page.node.Resources()?.lookup(PDFName.of('XObject'), PDFDict);
@@ -58,9 +58,26 @@ describe('blocked-call PDF attachment', () => {
         return object instanceof PDFRawStream && object.dict.get(PDFName.of('Subtype'))?.toString() === '/Image';
       }).length : 0;
     });
-    expect(counts).toEqual([4, 4, 1]);
+    expect(counts).toEqual([0, 4, 4, 1]);
   }, 60000);
 
+  it('starts each region on a new page after the index and keeps every call photo with its regional group', async () => {
+    const current = await prepare({ photoCount: 1 });
+    const { database, directory, id } = current;
+    const north = await cloneEmailFixtureReport(current, { registered_community: 'Anzac' });
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const [attachment] = await dailyBlockedCallAttachments(database, directory, [id, north], '2026-11-10');
+      const pdf = await PDFDocument.load(attachment.content);
+      expect(pdf.getPageCount()).toBe(3);
+      const images = pdf.getPages().map(page => page.node.Resources()?.lookup(PDFName.of('XObject'), PDFDict)?.entries().length ?? 0);
+      expect(images).toEqual([0, 1, 1]);
+      const index = draw.mock.contexts[draw.mock.calls.findIndex(([text]) => text === 'Regional index')];
+      const indexText = draw.mock.calls.filter((_, position) => draw.mock.contexts[position] === index).map(([text]) => text);
+      expect(indexText.slice(indexText.indexOf('Wood Buffalo'), indexText.indexOf('CM Reporting')))
+        .toEqual(['Wood Buffalo', '1', '2', 'Southern Alberta', '1', '3']);
+    } finally { draw.mockRestore(); }
+  });
   it('delivers a real PDF through the automatic outbox and marks acceptance only after the send', async () => {
     const { database, id } = await prepare();
     database.prepare(`INSERT INTO report_email_outbox (id, report_id, recipient, subject, body, message_id, next_attempt_at)

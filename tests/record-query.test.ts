@@ -64,7 +64,9 @@ describe('register pages', () => {
       const url = 'https://cm.test/api/export?type=complaints&' + north;
       const csv = await (await exportRecords(new Request(url + '&format=csv'))).text();
       expect(csv).toContain('CM-CMP-TEST-00002');
-      expect(csv).not.toContain('CM-CMP-TEST-00003');
+      expect(csv).toContain('CM-CMP-TEST-00003');
+      expect(csv).toContain('"Anzac"');
+      expect(csv).toContain('"Test community"');
       const xlsx = await exportRecords(new Request(url + '&format=xlsx&q=CM-CMP-TEST-0000'));
       const book = new ExcelJS.Workbook();
       await book.xlsx.load(await xlsx.arrayBuffer());

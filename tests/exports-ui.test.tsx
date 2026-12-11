@@ -46,7 +46,7 @@ it('keeps the selected region across the dashboard, registers, exports and brows
   await user.click(nav.getByRole('link', { name: 'Cart Delivery' }));
   await waitFor(() => expect(requested().some(url => url.pathname.endsWith('/cart-deliveries') && url.searchParams.get('region') === 'Southern Alberta')).toBe(true));
   await user.click(nav.getByRole('link', { name: 'Exports' }));
-  expect(screen.getAllByRole('link', { name: 'Download Southern Alberta CSV' })).toHaveLength(2);
+  expect(screen.getAllByRole('link', { name: 'Download CSV' })).toHaveLength(2);
   expect(new URL(window.location.href).searchParams.get('region')).toBe('Southern Alberta');
   await user.click(north);
   window.history.back();

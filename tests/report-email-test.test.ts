@@ -85,7 +85,7 @@ describe('manual blocked-call email', () => {
     expect(message.text).toContain('Blocked-call report (PDF and Excel)\n1 blocked call was recorded, with 2 photos.');
     expect(message.text).not.toContain('Complaints register');
     expect(message.attachments.map((item: { filename: string }) => item.filename)).toEqual(['blocked-calls-2026-11-09.pdf', 'blocked-calls-2026-11-09.xlsx']);
-    expect((await PDFDocument.load(message.attachments[0].content)).getPageCount()).toBe(1);
+    expect((await PDFDocument.load(message.attachments[0].content)).getPageCount()).toBe(2);
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(message.attachments[1].content);
     expect(workbook.getWorksheet('Southern Alberta')?.getImages()).toHaveLength(2);
@@ -203,7 +203,7 @@ describe('manual blocked-call email', () => {
     expect(smtp.send).toHaveBeenCalledTimes(1);
     expect(smtp.send.mock.calls[0][1]).toEqual({ testFrom: 'test-sender@example.invalid' });
     expect(smtp.send.mock.calls[0][0].subject).toBe('[CM Reporting] Blocked calls - 2026-11-10');
-    expect((await PDFDocument.load(smtp.send.mock.calls[0][0].attachments[0].content)).getPageCount()).toBe(1);
+    expect((await PDFDocument.load(smtp.send.mock.calls[0][0].attachments[0].content)).getPageCount()).toBe(2);
     expect(fixture.database.prepare('SELECT count(*) AS n FROM report_records').get()?.n).toBe(1);
     expect(fixture.database.prepare('SELECT count(*) AS n FROM report_email_outbox').get()?.n).toBe(0);
     expect((await POST(request())).status).toBe(429);
@@ -274,7 +274,7 @@ describe('manual blocked-call email', () => {
     const response = await download(request('GET'));
     expect(response.headers.get('Content-Type')).toBe('application/pdf');
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
-    expect((await PDFDocument.load(await response.arrayBuffer())).getPageCount()).toBe(1);
+    expect((await PDFDocument.load(await response.arrayBuffer())).getPageCount()).toBe(2);
     expect(smtp.send).not.toHaveBeenCalled();
   });
 

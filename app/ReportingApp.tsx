@@ -534,11 +534,11 @@ function ExportCard({ type, title, description, region }: { region: ReportRegion
       </div>
       <DateFilter value={dates} onChange={setDates} />
       <div className="export-card__footer">
-        <span>{error ? 'Choose valid dates' : 'Excel includes both regions'}</span>
+        <span>{error ? 'Choose valid dates' : 'Both regions included'}</span>
         {error ? <button className="button button--primary" type="button" disabled>Download Excel</button>
           : <a className="button button--primary" href={exportUrl('xlsx')}>Download Excel</a>}
       </div>
-      {!error ? <a className="text-button export-csv-link" href={exportUrl('csv')}>Download {region} CSV</a> : null}
+      {!error ? <a className="text-button export-csv-link" href={exportUrl('csv')}>Download CSV</a> : null}
     </article>
   );
 }

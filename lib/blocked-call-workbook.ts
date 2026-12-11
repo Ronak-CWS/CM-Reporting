@@ -1,6 +1,6 @@
-import { effectiveRegion, REPORT_REGIONS, type ReportRegion } from './report-regions.ts';
+import { REPORT_REGIONS, type ReportRegion } from './report-regions.ts';
 import ExcelJS from 'exceljs';
-import { blockedCallDetailRows, cleanReportText, dailyBlockedCallReports } from './blocked-call-report.js';
+import { blockedCallRegion, blockedCallDetailRows, cleanReportText, dailyBlockedCallReports } from './blocked-call-report.js';
 import { reportImageBudget, reportPhotoCopies } from './report-attachment.js';
 import { reportAttachmentLimitBytes, reportSizeError } from './report-limits.js';
 import { asReportPeriod, reportPeriodLabel, type ReportPeriod } from './email-report-options.ts';
@@ -183,7 +183,7 @@ export async function dailyBlockedCallWorkbook(database: DatabaseSync, directory
     workbook.title = `${title} - ${label}`;
     const imageBudget = reportImageBudget(entries, maxReportBytes);
     for (const region of REPORT_REGIONS) {
-      const matches = entries.filter(({ report }) => effectiveRegion(report.region, String(report.registered_community), String(report.employee_title)) === region);
+      const matches = entries.filter(entry => blockedCallRegion(entry) === region);
       await addBlockedSheet(workbook, region, matches, period, directory, imageBudget);
     }
     const content = Buffer.from(await workbook.xlsx.writeBuffer());

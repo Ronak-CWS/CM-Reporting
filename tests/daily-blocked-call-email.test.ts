@@ -74,7 +74,7 @@ describe('daily blocked-call schedule', () => {
     expect(batch).toEqual({ day: '2026-11-10', ids: [fixture.id], photoCount: 2 });
     const [attachment] = await dailyBlockedCallAttachments(fixture.database, fixture.directory, batch.ids, batch.day);
     expect(attachment.filename).toBe('blocked-calls-2026-11-10.pdf');
-    expect((await PDFDocument.load(attachment.content)).getPageCount()).toBe(1);
+    expect((await PDFDocument.load(attachment.content)).getPageCount()).toBe(2);
   });
 
   it('queues once at 5 PM, survives restarts, and delivers a PDF from the fixed daily record list', async () => {

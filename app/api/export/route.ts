@@ -132,7 +132,7 @@ export async function GET(request: Request) {
     return Response.json({ error: error instanceof Error ? error.message : 'Check the export filters.' }, { status: 400, headers: { 'Cache-Control': 'private, no-store' } });
   }
   const { from = '', to = '' } = filters;
-  const records = await listReportRecords(format === 'xlsx' ? { ...filters, region: undefined } : filters);
+  const records = await listReportRecords({ ...filters, region: undefined });
   const body = format === 'xlsx'
     ? await (await import('../../../lib/report-workbook')).reportWorkbook(exportType, records, from, to, filters.region)
     : exportType === 'complaints' ? exhibitSevenCsv(records) : dailySummaryCsv(records);

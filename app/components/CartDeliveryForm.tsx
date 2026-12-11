@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { appPath } from '../../lib/app-path.js';
-import { CART_ACTION_LABELS, CART_RPC_LIMIT, type CartAction } from '../../lib/cart-delivery';
+import { CART_ACTION_LABELS, type CartAction } from '../../lib/cart-delivery';
 import type { ServiceLocation } from '../../lib/location-catalogue';
 import { PHOTO_ACCEPT, photoSelectionError } from '../../lib/photo-validation';
 import { reportingFetch } from '../../lib/reporting-fetch';
@@ -20,6 +20,7 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
   const [location, setLocation] = useState<ServiceLocation | null>(null);
   const [action, setAction] = useState<CartAction | ''>('');
   const [rpcNumber, setRpcNumber] = useState('');
+  const [replacedBinRpcNumber, setReplacedBinRpcNumber] = useState('');
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
   const [receipt, setReceipt] = useState('');
   const [error, setError] = useState('');
@@ -28,6 +29,11 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
   const upload = useRef<HTMLInputElement>(null);
   const previous = useRef<{ details: string; file: File; id: string } | null>(null);
   const addressId = `${prefix}-address`;
+  const deliveredBin = { bin: action === 'replaced' ? 'New bin' : 'Delivered bin', value: rpcNumber, onChange: setRpcNumber };
+  const rpcFields = action === 'replaced'
+    ? [{ bin: 'Old bin', value: replacedBinRpcNumber, onChange: setReplacedBinRpcNumber, optional: true }, deliveredBin]
+    : [deliveredBin];
+  const rpcSummary = rpcFields.map(field => <span key={field.bin}>{field.bin} RPC# {field.value.trim() || 'Not recorded'}</span>);
 
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
 
@@ -43,18 +49,21 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current) return;
+    if (!action || !rpcNumber.trim()) {
+      setError(!action ? 'Choose Bin delivered or Bin replaced.' : `Enter or scan the ${deliveredBin.bin.toLowerCase()} RPC#.`);
+      return;
+    }
     if (!location) {
       setError('Choose a service address from the list.');
       document.getElementById(addressId)?.focus();
       return;
     }
-    if (!action || !rpcNumber.trim()) {
-      setError(!action ? 'Choose Bin recovered or Bin replaced.' : 'Enter or scan the RPC#.');
-      return;
-    }
     if (step === 1) { setError(''); setStep(2); heading.current?.focus(); return; }
     if (!photo) { setError('Add a photo of the cart.'); return; }
-    const details = JSON.stringify({ action, siteAddress: location.address, registeredCommunity: location.community, rpcNumber: rpcNumber.trim() });
+    const details = JSON.stringify({
+      action, siteAddress: location.address, registeredCommunity: location.community, rpcNumber: rpcNumber.trim(),
+      replacedBinRpcNumber: action === 'replaced' ? replacedBinRpcNumber.trim() || undefined : undefined,
+    });
     if (previous.current?.details !== details || previous.current.file !== photo.file) {
       previous.current = { details, file: photo.file, id: crypto.randomUUID() };
     }
@@ -79,7 +88,7 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
   }
 
   function reset() {
-    setStep(1); setReceipt(''); setAction(''); setAddress(''); setLocation(null); setRpcNumber(''); setError('');
+    setStep(1); setReceipt(''); setAction(''); setAddress(''); setLocation(null); setRpcNumber(''); setReplacedBinRpcNumber(''); setError('');
   }
 
   function exit() {
@@ -96,7 +105,8 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
       {receipt ? <section className="driver-card cart-receipt" aria-label="Saved cart entry" aria-live="polite">
         <h2>{action && CART_ACTION_LABELS[action]}</h2>
         <p><strong>{location?.address}</strong> · {location?.community}</p>
-        <p>RPC# {rpcNumber.trim()} · {receipt}</p>
+        <div className="driver-cart-summary">{rpcSummary}</div>
+        <p>{receipt}</p>
         <button className="button button--primary" type="button" onClick={reset}>Log another cart</button>
       </section> : <>
         <p className="driver-step-top">Step {step} of 2</p>
@@ -107,25 +117,25 @@ export default function CartDeliveryForm({ onSignOut }: { onSignOut: () => void 
         <form className="driver-card cart-entry" onSubmit={submit} aria-label="Log a cart movement">
           <h2 className="driver-cart-heading" ref={heading} tabIndex={-1}>{step === 1 ? 'Cart details' : 'Cart photo'}</h2>
           {step === 1 ? <div className="driver-cart-fields">
-            <div className="form-field">
-              <LocationAutocomplete id={addressId} label="Service address" kind="location" value={address} selected={!!location}
-                disabled={saving} showRequired placeholder="Search for a service address" hint="Search by street address or community."
-                onChange={(value, selected) => { setAddress(value); if (!selected) setLocation(null); }}
-                onSelectLocation={selected => { setLocation(selected); setAddress(`${selected.address}, ${selected.community}`); setError(''); }} />
-            </div>
-            <div className="form-field cart-rpc"><label htmlFor={`${prefix}-rpc`}>RPC#</label>
-              <div><input id={`${prefix}-rpc`} type="text" required maxLength={CART_RPC_LIMIT} autoComplete="off" spellCheck={false}
-                value={rpcNumber} onChange={event => setRpcNumber(event.target.value)} />
-                <CartLabelScanner onRead={setRpcNumber} disabled={saving} photoUrl={photo?.url} warmUp={Boolean(address.trim())} /></div>
-            </div>
             <div className="form-field"><label htmlFor={`${prefix}-action`}>Action</label>
-              <select id={`${prefix}-action`} required value={action} onChange={event => setAction(event.target.value as CartAction | '')}>
+              <select id={`${prefix}-action`} required value={action} onChange={event => {
+                setAction(event.target.value as CartAction | ''); setReplacedBinRpcNumber(''); setError('');
+              }}>
                 <option value="">Choose an action</option>
-                <option value="recovered">Bin recovered</option><option value="replaced">Bin replaced</option>
+                <option value="delivered">Bin delivered</option><option value="replaced">Bin replaced</option>
               </select></div>
+            {action && <>
+              <CartLabelScanner fields={rpcFields} disabled={saving} photoUrl={photo?.url} />
+              <div className="form-field">
+                <LocationAutocomplete id={addressId} label="Service address" kind="location" value={address} selected={!!location}
+                  disabled={saving} showRequired placeholder="Search for a service address" hint="Search by street address or community."
+                  onChange={(value, selected) => { setAddress(value); if (!selected) setLocation(null); }}
+                  onSelectLocation={selected => { setLocation(selected); setAddress(`${selected.address}, ${selected.community}`); setError(''); }} />
+              </div>
+            </>}
           </div> : <div className="driver-cart-fields">
             <div className="driver-cart-summary"><strong>{location?.address}, {location?.community}</strong>
-              <span>{action && CART_ACTION_LABELS[action]} · RPC# {rpcNumber.trim()}</span></div>
+              <span>{action && CART_ACTION_LABELS[action]}</span>{rpcSummary}</div>
             {photo ? <div className="cart-photo__preview"><ReportPhotoPreview key={photo.url} src={photo.url} name="Cart photo to submit" />
               <div><span>{photo.file.name}</span><button type="button" className="text-button" disabled={saving} onClick={() => setPhoto(null)}>Remove photo</button></div></div> : null}
             <div className="cart-photo__buttons"><PhotoCapture subject="cart" disabled={saving} onCapture={selectPhoto} />

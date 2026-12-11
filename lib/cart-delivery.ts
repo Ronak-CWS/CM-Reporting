@@ -1,20 +1,21 @@
-export type CartAction = 'recovered' | 'replaced';
+export type CartAction = 'delivered' | 'replaced';
 export type CartDirection = 'delivered' | 'picked_up';
 
-export const CART_ACTION_LABELS: Record<CartAction | CartDirection, string> = {
+export const CART_ACTION_LABELS: Record<CartDelivery['action'], string> = {
   recovered: 'Bin recovered',
   replaced: 'Bin replaced',
-  delivered: 'Delivered',
+  delivered: 'Bin delivered',
   picked_up: 'Picked up',
 };
 
 export interface CartDelivery {
   id: string;
   referenceNumber: string;
-  action: CartAction | CartDirection;
+  action: CartAction | CartDirection | 'recovered';
   registeredCommunity: string;
   siteAddress: string;
   rpcNumber: string;
+  replacedBinRpcNumber: string | null;
   recordedAt: string;
   recordedBy: string;
   photoName: string;

@@ -28,7 +28,11 @@ export default function CartDeliveryView() {
       </div>
       {page.records.map(record => <details className="cart-row" key={record.id}>
         <summary><span className="cart-row__main"><strong>{record.siteAddress}</strong><small>{record.registeredCommunity}</small></span>
-          <span className="cart-row__rpc"><strong>{record.rpcNumber}</strong><small>{record.referenceNumber}</small></span>
+          <span className="cart-row__rpc">
+            <strong>{record.replacedBinRpcNumber ? 'New bin RPC# ' : ''}{record.rpcNumber}</strong>
+            {record.replacedBinRpcNumber && <small>Old bin RPC# {record.replacedBinRpcNumber}</small>}
+            <small>{record.referenceNumber}</small>
+          </span>
           <span className={`cart-row__action cart-row__action--${record.action}`}>{CART_ACTION_LABELS[record.action]}</span>
           <time dateTime={record.recordedAt}>{recordedTime(record.recordedAt)}</time></summary>
         <div className="cart-row__details">

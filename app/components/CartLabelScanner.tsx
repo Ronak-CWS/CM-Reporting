@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import type { Worker } from 'tesseract.js';
+import { CART_RPC_LIMIT } from '../../lib/cart-delivery';
 import { CART_PRINT_PASSES, captureCartImage, createCartTextReader, readCartPrint } from '../../lib/cart-rpc-ocr';
 import AppIcon from './AppIcon';
 
@@ -11,6 +12,7 @@ type Crop = { x: number; y: number; width: number; height: number };
 const cameraGuide: Crop = { x: 0.06, y: 0.35, width: 0.88, height: 0.3 };
 
 type ReaderProps = {
+  bin: string;
   source: ScanSource;
   onRead: (value: string) => void;
   onClose: () => void;
@@ -18,7 +20,7 @@ type ReaderProps = {
   releaseTextReader: () => void;
 };
 
-function LabelReader({ source, onRead, onClose, getTextReader, releaseTextReader }: ReaderProps) {
+function LabelReader({ bin, source, onRead, onClose, getTextReader, releaseTextReader }: ReaderProps) {
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -146,7 +148,7 @@ function LabelReader({ source, onRead, onClose, getTextReader, releaseTextReader
   }
 
   return <dialog ref={dialog} className="driver-camera cart-scanner" aria-labelledby={title} onCancel={onClose}>
-    <div className="driver-camera-heading"><h2 id={title}>Read cart label</h2>
+    <div className="driver-camera-heading"><h2 id={title}>Read {bin.toLowerCase()} label</h2>
       <button type="button" className="driver-exit" onClick={onClose}>Close scanner</button></div>
     <p>{source.kind === 'photo' ? 'The scanner reads the printed RPC# first and uses the barcode if needed.' : 'Center the printed RPC# in the frame. The scanner can also read the barcode.'}</p>
     <div className="cart-scanner__preview">
@@ -159,11 +161,15 @@ function LabelReader({ source, onRead, onClose, getTextReader, releaseTextReader
   </dialog>;
 }
 
-export default function CartLabelScanner({ onRead, disabled, photoUrl, warmUp }: {
-  onRead: (code: string) => void; disabled: boolean; photoUrl?: string; warmUp: boolean;
+type RpcField = { bin: string; value: string; onChange: (code: string) => void; optional?: boolean };
+
+export default function CartLabelScanner({ fields, disabled, photoUrl }: {
+  fields: RpcField[]; disabled: boolean; photoUrl?: string;
 }) {
-  const [source, setSource] = useState<ScanSource | null>(null);
-  const close = useCallback(() => setSource(null), []);
+  const id = useId();
+  const [scan, setScan] = useState<{ bin: string; source: ScanSource } | null>(null);
+  const activeField = fields.find(field => field.bin === scan?.bin);
+  const close = useCallback(() => setScan(null), []);
   const textReader = useRef<Promise<Worker> | null>(null);
   const getTextReader = useCallback(() => {
     if (textReader.current) return textReader.current;
@@ -177,16 +183,23 @@ export default function CartLabelScanner({ onRead, disabled, photoUrl, warmUp }:
     textReader.current = null;
     void pending?.then(reader => reader.terminate()).catch(() => {});
   }, []);
-  useEffect(() => releaseTextReader, [releaseTextReader]);
   useEffect(() => {
-    if (!warmUp) return;
     const timer = window.setTimeout(getTextReader, 0);
-    return () => clearTimeout(timer);
-  }, [warmUp, getTextReader]);
+    return () => { clearTimeout(timer); releaseTextReader(); };
+  }, [getTextReader, releaseTextReader]);
   return <>
-    <button className="button button--secondary" type="button" disabled={disabled} onClick={() => setSource({ kind: 'camera' })}>
-      <AppIcon name="barcode" size={18} />Scan cart label</button>
-    {photoUrl ? <button type="button" className="text-button" disabled={disabled} onClick={() => setSource({ kind: 'photo', url: photoUrl })}>Read RPC# from cart photo</button> : null}
-    {source ? <LabelReader source={source} onRead={onRead} onClose={close} getTextReader={getTextReader} releaseTextReader={releaseTextReader} /> : null}
+    {fields.map(({ bin, value, onChange, optional }, index) => <div className="form-field cart-rpc" key={bin}>
+      <label htmlFor={`${id}-${index}`}>{bin} RPC#{optional && ' (optional)'}</label>
+      <div><input id={`${id}-${index}`} type="text" required={!optional} maxLength={CART_RPC_LIMIT} autoComplete="off"
+        spellCheck={false} disabled={disabled} value={value} onChange={event => onChange(event.target.value)} />
+        <button className="button button--secondary" type="button" disabled={disabled}
+          onClick={() => setScan({ bin, source: { kind: 'camera' } })}>
+          <AppIcon name="barcode" size={18} />Scan {bin.toLowerCase()} label</button>
+        {photoUrl && <button type="button" className="text-button" disabled={disabled}
+          onClick={() => setScan({ bin, source: { kind: 'photo', url: photoUrl } })}>Read {bin.toLowerCase()} RPC# from photo</button>}
+      </div>
+    </div>)}
+    {scan && activeField && <LabelReader bin={activeField.bin} source={scan.source} onRead={activeField.onChange}
+      onClose={close} getTextReader={getTextReader} releaseTextReader={releaseTextReader} />}
   </>;
 }

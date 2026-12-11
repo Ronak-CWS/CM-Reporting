@@ -59,6 +59,7 @@ export const cartDeliveries = sqliteTable('cart_deliveries', {
   registeredCommunity: text('registered_community').notNull(),
   siteAddress: text('site_address').notNull(),
   rpcNumber: text('rpc_number').notNull(),
+  replacedBinRpcNumber: text('replaced_bin_rpc_number'),
   recordedAt: text('recorded_at').notNull(),
   recordedBy: text('recorded_by').notNull(),
   photoStorageKey: text('photo_storage_key').notNull(),

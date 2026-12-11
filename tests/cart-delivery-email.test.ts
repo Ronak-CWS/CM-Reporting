@@ -67,6 +67,7 @@ describe('cart delivery email attachment', () => {
     expect(sheet.getCell('B5').value).toEqual(new Date('2026-11-09T07:00:00Z'));
     expect(sheet.getCell('C5').text).toBe('Bin recovered');
     expect(sheet.getCell('F5').text).toBe('000007');
+    expect(sheet.getCell('G5').text).toBe('');
     expect(sheet.getCell('F6').text).toBe('');
     expect(sheet.getImages()).toHaveLength(1);
   });

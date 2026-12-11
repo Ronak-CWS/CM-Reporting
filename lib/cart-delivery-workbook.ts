@@ -15,17 +15,17 @@ export async function cartDeliveryWorkbook(directory: string, entries: CartRepor
       views: [{ state: 'frozen', xSplit: 1, ySplit: 4, showGridLines: false }],
       pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:4' },
     });
-    sheet.columns = [22, 25, 20, 23, 42, 28, 24, 29].map(width => ({ width }));
-    sheet.mergeCells('A1:H1');
+    sheet.columns = [22, 25, 20, 23, 42, 28, 28, 24, 29].map(width => ({ width }));
+    sheet.mergeCells('A1:I1');
     sheet.getCell('A1').value = workbook.title;
     sheet.getCell('A1').font = { name: 'Aptos', size: 16, bold: true, color: { argb: 'FF173C50' } };
     sheet.getRow(1).height = 29;
-    sheet.mergeCells('A2:H2');
+    sheet.mergeCells('A2:I2');
     sheet.getCell('A2').value = `${reportPeriodLabel(period)}  |  ${entries.length} cart ${entries.length === 1 ? 'entry' : 'entries'}  |  Edmonton time`;
     sheet.getCell('A2').font = { name: 'Aptos', size: 11, color: { argb: 'FF536F7D' } };
     sheet.getRow(2).height = 20;
     const header = sheet.getRow(4);
-    header.values = ['Reference', 'Recorded (Edmonton)', 'Action', 'Community', 'Service address', 'RPC#', 'Recorded by', 'Cart photo'];
+    header.values = ['Reference', 'Recorded (Edmonton)', 'Action', 'Community', 'Service address', 'RPC#', 'Old bin RPC#', 'Recorded by', 'Cart photo'];
     header.height = 25;
     header.eachCell(cell => {
       cell.font = { name: 'Aptos', bold: true, color: { argb: 'FFFFFFFF' } };
@@ -36,7 +36,7 @@ export async function cartDeliveryWorkbook(directory: string, entries: CartRepor
     for (const entry of entries) {
       const time = edmontonTimestamp(new Date(entry.recordedAt)).slice(0, 19);
       const row = sheet.addRow([entry.referenceNumber, new Date(time + 'Z'), CART_ACTION_LABELS[entry.action],
-        entry.registeredCommunity, entry.siteAddress, entry.rpcNumber, entry.recordedBy]);
+        entry.registeredCommunity, entry.siteAddress, entry.rpcNumber, entry.replacedBinRpcNumber ?? null, entry.recordedBy]);
       row.height = 86;
       row.eachCell(cell => {
         cell.font = { name: 'Aptos', size: 11, color: { argb: 'FF173C50' } };
@@ -45,16 +45,17 @@ export async function cartDeliveryWorkbook(directory: string, entries: CartRepor
       });
       row.getCell(2).numFmt = 'mmm d, yyyy h:mm AM/PM';
       row.getCell(6).numFmt = '@';
+      row.getCell(7).numFmt = '@';
       const [photo] = await reportPhotoCopies(entry, directory, imageBudget);
       const scale = Math.min(185 / photo.width, 101 / photo.height);
       const image = workbook.addImage({ buffer: photo.content as unknown as ExcelJS.Buffer, extension: 'jpeg' });
-      sheet.addImage(image, { tl: { col: 7.03, row: row.number - 0.95 }, ext: {
+      sheet.addImage(image, { tl: { col: 8.03, row: row.number - 0.95 }, ext: {
         width: photo.width * scale, height: photo.height * scale,
       }, editAs: 'oneCell' });
     }
-    sheet.autoFilter = { from: 'A4', to: `H${Math.max(4, sheet.rowCount)}` };
+    sheet.autoFilter = { from: 'A4', to: `I${Math.max(4, sheet.rowCount)}` };
     if (!entries.length) {
-      sheet.mergeCells('A5:H5');
+      sheet.mergeCells('A5:I5');
       sheet.getCell('A5').value = 'No cart entries were recorded during the selected period.';
       sheet.getRow(5).height = 26;
     }

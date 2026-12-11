@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { appPath } from './app-path.js';
-import { CART_RPC_LIMIT, cartReferenceNumber, type CartAction, type CartDirection, type CartDelivery } from './cart-delivery';
+import { CART_RPC_LIMIT, cartReferenceNumber, type CartDirection, type CartDelivery } from './cart-delivery';
 import { InputError } from './input-error';
 import { getDatabase, getPhotoStorage } from './local-storage';
 import { getLocationCatalogue } from './location-catalogue-store';
@@ -12,10 +12,11 @@ interface CartRow {
   sequence: number;
   id: string;
   action: CartDirection;
-  bin_action: CartAction | null;
+  bin_action: 'recovered' | 'replaced' | null;
   registered_community: string;
   site_address: string;
   rpc_number: string;
+  replaced_bin_rpc_number: string | null;
   recorded_at: string;
   recorded_by: string;
   photo_storage_key: string;
@@ -29,7 +30,8 @@ function cartRecord(row: CartRow): CartDelivery {
   return {
     id: row.id, referenceNumber: cartReferenceNumber(row.sequence),
     action: row.bin_action ?? row.action, registeredCommunity: row.registered_community, siteAddress: row.site_address,
-    rpcNumber: row.rpc_number, recordedAt: row.recorded_at, recordedBy: row.recorded_by,
+    rpcNumber: row.rpc_number, replacedBinRpcNumber: row.replaced_bin_rpc_number,
+    recordedAt: row.recorded_at, recordedBy: row.recorded_by,
     photoName: row.photo_name, photoUrl: appPath(`/api/cart-deliveries/${row.id}/photo`),
   };
 }
@@ -43,31 +45,40 @@ function matchingCart(row: CartRow, hash: string) {
   return cartRecord(row);
 }
 
+function readRpcNumber(raw: unknown, optional = false) {
+  const value = typeof raw === 'string' ? raw.trim() : null;
+  if (value === null || (!optional && !value) || value.length > CART_RPC_LIMIT || /[\u0000-\u001f\u007f]/u.test(value)) {
+    const field = optional ? 'an old bin RPC#' : 'an RPC#';
+    throw new InputError(`Enter ${field} of up to ${CART_RPC_LIMIT} printable characters.`);
+  }
+  return value;
+}
+
 export async function saveCartDelivery(payload: unknown, files: File[], id: string, recordedBy: string) {
   if (!/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(id)) throw new InputError('Start a new cart entry to submit a photo.');
   const body = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
   const action = body.action;
-  const legacy = action === 'delivered' || action === 'picked_up';
-  if (!legacy && action !== 'recovered' && action !== 'replaced') throw new InputError('Choose Bin recovered or Bin replaced.');
+  const legacy = action === 'recovered' || action === 'picked_up';
+  if (!legacy && action !== 'delivered' && action !== 'replaced') throw new InputError('Choose Bin delivered or Bin replaced.');
   if (typeof body.siteAddress !== 'string' || typeof body.registeredCommunity !== 'string') throw new InputError('Choose a service address from the list.');
-  const rpcNumber = typeof body.rpcNumber === 'string' ? body.rpcNumber.trim() : '';
-  if (!rpcNumber || rpcNumber.length > CART_RPC_LIMIT || /[\u0000-\u001f\u007f]/u.test(rpcNumber)) {
-    throw new InputError(`Enter an RPC# of up to ${CART_RPC_LIMIT} printable characters.`);
-  }
+  const rpcNumber = readRpcNumber(body.rpcNumber);
+  const replacedBinRpcNumber = action === 'replaced' ? readRpcNumber(body.replacedBinRpcNumber ?? '', true) || null : null;
   const catalogue = getLocationCatalogue();
   if (!catalogue.available) throw new InputError('The service address list is not available. Please contact the office.', 503);
   const location = catalogue.resolve('pickup', body.registeredCommunity, body.siteAddress);
   if (!location) throw new InputError('Choose a service address from the list.');
   if (files.length !== 1) throw new InputError('Add one photo of the cart.');
   const [photo] = await validatePhotos(files);
-  const hash = createHash('sha256').update(JSON.stringify([action, location, rpcNumber, recordedBy, photo.fileName, photo.contentType]))
+  const details = [action, location, rpcNumber, recordedBy, photo.fileName, photo.contentType];
+  // Keep receipts from before a second RPC could be supplied valid on retry.
+  if (replacedBinRpcNumber) details.push(replacedBinRpcNumber);
+  const hash = createHash('sha256').update(JSON.stringify(details))
     .update(new Uint8Array(photo.bytes)).digest('hex');
 
   await ensureSchema();
   const existing = await existingCart(id);
   if (existing) return matchingCart(existing, hash);
-  if (legacy) throw new InputError('Choose Bin recovered or Bin replaced.');
-  const direction: CartDirection = action === 'recovered' ? 'picked_up' : 'delivered';
+  if (legacy) throw new InputError('Choose Bin delivered or Bin replaced.');
 
   // Each in-flight attempt owns its file. Only the winning file is retained on concurrent retries.
   const key = `reports/${id}/${randomUUID()}`;
@@ -77,11 +88,11 @@ export async function saveCartDelivery(payload: unknown, files: File[], id: stri
   try {
     await storage.put(key, photo.bytes, { httpMetadata: { contentType: photo.contentType } });
     const [, selected] = await db.batch<CartRow>([
-      db.prepare(`INSERT INTO cart_deliveries (id, action, bin_action, registered_community, site_address, rpc_number,
+      db.prepare(`INSERT INTO cart_deliveries (id, action, bin_action, registered_community, site_address, rpc_number, replaced_bin_rpc_number,
         recorded_at, recorded_by, photo_storage_key, photo_name, photo_type, photo_size, request_hash)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-        .bind(id, direction, action, location.registeredCommunity, location.siteAddress, rpcNumber, new Date().toISOString(),
-          recordedBy, key, photo.fileName, photo.contentType, photo.bytes.byteLength, hash),
+        VALUES (?, 'delivered', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+        .bind(id, action === 'replaced' ? 'replaced' : null, location.registeredCommunity, location.siteAddress,
+          rpcNumber, replacedBinRpcNumber, new Date().toISOString(), recordedBy, key, photo.fileName, photo.contentType, photo.bytes.byteLength, hash),
       db.prepare('SELECT * FROM cart_deliveries WHERE id = ?').bind(id),
     ]);
     saved = selected.results[0];
@@ -103,8 +114,9 @@ export async function listCartDeliveries(params: URLSearchParams) {
   await ensureSchema();
   const db = getDatabase();
   const match = search ? `WHERE (instr(lower(site_address), lower(?)) OR instr(lower(rpc_number), lower(?))
-    OR instr(lower(registered_community), lower(?)) OR instr(lower(printf('CM-CART-%06d', sequence)), lower(?)))` : '';
-  const args = search ? [search, search, search, search] : [];
+    OR instr(lower(replaced_bin_rpc_number), lower(?)) OR instr(lower(registered_community), lower(?))
+    OR instr(lower(printf('CM-CART-%06d', sequence)), lower(?)))` : '';
+  const args = search ? [search, search, search, search, search] : [];
   const after = cursor ? `${match ? 'AND' : 'WHERE'} sequence < ?` : '';
   const [count, page] = await db.batch<CartRow & { total: number }>([
     db.prepare(`SELECT COUNT(*) AS total FROM cart_deliveries ${match}`).bind(...args),

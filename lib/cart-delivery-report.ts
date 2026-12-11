@@ -4,7 +4,7 @@ import { edmontonTimestamp } from './report-time.ts';
 import type { ReportPeriod } from './email-report-options.ts';
 
 export type CartReportEntry = Pick<CartDelivery, 'referenceNumber' | 'action' | 'registeredCommunity' |
-  'siteAddress' | 'rpcNumber' | 'recordedAt' | 'recordedBy'> & {
+  'siteAddress' | 'rpcNumber' | 'replacedBinRpcNumber' | 'recordedAt' | 'recordedBy'> & {
     photos: { storage_key: string; content_type: string; file_name: string }[];
   };
 
@@ -32,7 +32,8 @@ export function cartReportEntries(db: DatabaseSync, period: ReportPeriod): CartR
     referenceNumber: cartReferenceNumber(Number(row.sequence)),
     action: (row.bin_action ?? row.action) as CartDelivery['action'],
     registeredCommunity: String(row.registered_community), siteAddress: String(row.site_address),
-    rpcNumber: String(row.rpc_number), recordedAt: String(row.recorded_at), recordedBy: String(row.recorded_by),
+    rpcNumber: String(row.rpc_number), replacedBinRpcNumber: typeof row.replaced_bin_rpc_number === 'string' ? row.replaced_bin_rpc_number : null,
+    recordedAt: String(row.recorded_at), recordedBy: String(row.recorded_by),
     photos: [{ storage_key: String(row.photo_storage_key), content_type: String(row.photo_type), file_name: String(row.photo_name) }],
   }));
 }

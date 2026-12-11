@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -32,7 +32,8 @@ import { GET as getReports } from '../app/api/records/route';
 const origin = 'https://cm.test';
 const base = origin + '/api/cart-deliveries';
 const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jH0sAAAAASUVORK5CYII=', 'base64');
-const cart = { registeredCommunity: 'Test community', siteAddress: '123 Test Street', action: 'replaced', rpcNumber: 'RPC00001234' };
+const cart = { registeredCommunity: 'Test community', siteAddress: '123 Test Street', action: 'replaced',
+  rpcNumber: 'RPC00001234', replacedBinRpcNumber: '000089' };
 const proof = () => new File([bytes], 'cart.png', { type: 'image/png' });
 let root: string;
 let directory: string;
@@ -102,8 +103,9 @@ describe('cart labels', () => {
 
 describe('cart movement register and evidence', () => {
   it('validates the address, action, RPC and one real image before writing', async () => {
-    for (const change of [{ siteAddress: 'Unlisted' }, { registeredCommunity: 'Second community' }, { action: 'unknown' }, { action: 'delivered' }, { action: 'picked_up' },
-      { rpcNumber: '' }, { rpcNumber: 123 }, { rpcNumber: 'a'.repeat(251) }]) {
+    for (const change of [{ siteAddress: 'Unlisted' }, { registeredCommunity: 'Second community' }, { action: 'unknown' }, { action: 'recovered' }, { action: 'picked_up' },
+      { rpcNumber: '' }, { rpcNumber: 123 }, { rpcNumber: 'a'.repeat(251) },
+      { replacedBinRpcNumber: 89 }, { replacedBinRpcNumber: 'a'.repeat(251) }, { replacedBinRpcNumber: '00\n89' }]) {
       expect((await submit(randomUUID(), change)).status).toBe(400);
     }
     for (const files of [[], [proof(), proof()], [new File(['plain text content'], 'cart.png', { type: 'image/png' })]]) {
@@ -121,11 +123,14 @@ describe('cart movement register and evidence', () => {
     expect(await replies[1].json()).toEqual(receipt);
     expect(await (await submit(id)).json()).toEqual(receipt);
     expect((await submit(id, { action: 'recovered' })).status).toBe(409);
+    expect((await submit(id, { replacedBinRpcNumber: '000090' })).status).toBe(409);
     expect(await readdir(path.join(directory, 'photos', 'reports', id))).toHaveLength(1);
     const result = await list('?q=rpc00001234');
     expect(result).toMatchObject({ total: 1, nextCursor: null, records: [{ ...cart, id, recordedBy: 'Driver' }] });
-    expect((await submit(randomUUID(), { action: 'recovered', rpcNumber: '000002', registeredCommunity: 'Second community', siteAddress: '789 Other Road' })).status).toBe(201);
-    expect((await list('?q=OTHER%20road')).records[0]).toMatchObject({ action: 'recovered', rpcNumber: '000002' });
+    expect((await list('?q=000089')).records.map(row => row.id)).toEqual([id]);
+    expect((await submit(randomUUID(), { action: 'delivered', rpcNumber: '000002', registeredCommunity: 'Second community', siteAddress: '789 Other Road' })).status).toBe(201);
+    expect((await list('?q=OTHER%20road')).records[0]).toMatchObject({ action: 'delivered', rpcNumber: '000002', replacedBinRpcNumber: null });
+    expect((await list('?q=000089')).total).toBe(1);
     expect((await list('?q=' + receipt.receipt.referenceNumber)).records[0].id).toBe(id);
     expect((await list('?cursor=2')).records.map(row => row.id)).toEqual([id]);
     expect((await GET(new Request(base + '?cursor=no'))).status).toBe(400);
@@ -145,5 +150,24 @@ describe('cart movement register and evidence', () => {
     expect(Buffer.from(await photo.arrayBuffer())).toEqual(bytes);
     runtime.storage.sqlite.prepare('UPDATE cart_deliveries SET bin_action = NULL WHERE id = ?').run(id);
     expect((await list('?q=rpc00001234')).records[0].action).toBe('delivered');
+  });
+
+  it('keeps a missing old RPC blank and retries submissions saved before the new field', async () => {
+    const id = randomUUID();
+    const rpcNumber = '000072';
+    const payload = { rpcNumber, replacedBinRpcNumber: undefined };
+    const first = await submit(id, payload);
+    expect(first.status).toBe(201);
+    const receipt = await first.json();
+    expect(await (await submit(id, { rpcNumber, replacedBinRpcNumber: '  ' })).json()).toEqual(receipt);
+    expect((await list('?q=000072')).records[0].replacedBinRpcNumber).toBeNull();
+    const location = { registeredCommunity: cart.registeredCommunity, siteAddress: cart.siteAddress };
+    const oldHash = createHash('sha256').update(JSON.stringify(['replaced', location, rpcNumber, 'Driver', 'cart.png', 'image/png'])).update(bytes).digest('hex');
+    const db = runtime.storage!.sqlite;
+    expect(db.prepare('SELECT request_hash FROM cart_deliveries WHERE id = ?').get(id)?.request_hash).toBe(oldHash);
+    const recoveryHash = createHash('sha256').update(JSON.stringify(['recovered', location, rpcNumber, 'Driver', 'cart.png', 'image/png'])).update(bytes).digest('hex');
+    db.prepare("UPDATE cart_deliveries SET action='picked_up', bin_action='recovered', request_hash=? WHERE id=?").run(recoveryHash, id);
+    expect(await (await submit(id, { ...payload, action: 'recovered' })).json()).toEqual(receipt);
+    expect((await list('?q=000072')).records[0].action).toBe('recovered');
   });
 });

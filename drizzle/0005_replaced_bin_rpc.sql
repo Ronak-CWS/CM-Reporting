@@ -1,0 +1,1 @@
+ALTER TABLE `cart_deliveries` ADD `replaced_bin_rpc_number` text;

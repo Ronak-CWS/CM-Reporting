@@ -36,6 +36,13 @@
       "when": 1796161478306,
       "tag": "0004_cart_bin_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797016792254,
+      "tag": "0005_replaced_bin_rpc",
+      "breakpoints": true
     }
   ]
 }

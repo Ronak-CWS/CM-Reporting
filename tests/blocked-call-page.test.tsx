@@ -93,7 +93,8 @@ it('opens the standalone cart app with two screens and submits the selected acti
   const previousFetch = globalThis.fetch;
   const save = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
     const data = init!.body as FormData;
-    expect(JSON.parse(String(data.get('report')))).toMatchObject({ action: 'replaced', siteAddress: '123 Test Street', rpcNumber: 'RPC00001234' });
+    expect(JSON.parse(String(data.get('report')))).toMatchObject({ action: 'replaced', siteAddress: '123 Test Street',
+      rpcNumber: 'RPC00001234', replacedBinRpcNumber: '000042' });
     expect((data.get('photos') as File).name).toBe('bin.jpg');
     return Response.json({ receipt: { referenceNumber: 'CM-CART-000012' } }, { status: 201 });
   });
@@ -102,11 +103,20 @@ it('opens the standalone cart app with two screens and submits the selected acti
   render(await CartDeliveryPage());
   expect(screen.getByRole('link', { name: 'Blocked Call' }).getAttribute('href')).toBe('/cm-reporting/blocked-call');
   expect(screen.queryByRole('button', { name: 'Take photo' })).toBeNull();
-  expect(screen.getByRole('combobox', { name: 'Action' }).querySelectorAll('option')).toHaveLength(3);
+  const action = screen.getByRole('combobox', { name: 'Action' });
+  expect(Array.from(action.querySelectorAll('option'), option => option.textContent)).toEqual(['Choose an action', 'Bin delivered', 'Bin replaced']);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('combobox', { name: 'Service address' })).toBeNull();
+  await user.selectOptions(action, 'replaced');
+  const oldBin = screen.getByLabelText('Old bin RPC# (optional)');
+  const newBin = screen.getByLabelText('New bin RPC#');
+  expect(screen.getAllByRole('textbox')).toEqual([oldBin, newBin]);
+  expect(oldBin).toHaveProperty('required', false);
+  expect(newBin).toHaveProperty('required', true);
+  await user.type(oldBin, '000042');
+  await user.type(newBin, 'RPC00001234');
   await user.type(screen.getByRole('combobox', { name: 'Service address' }), '123 test');
   await user.click(await screen.findByRole('option', { name: /123 Test Street/ }));
-  await user.type(screen.getByLabelText('RPC#'), 'RPC00001234');
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Action' }), 'replaced');
   await user.click(screen.getByRole('button', { name: 'Next' }));
   expect(screen.getByRole('heading', { name: 'Cart photo' })).toBeTruthy();
   expect(screen.queryByRole('combobox', { name: 'Service address' })).toBeNull();
@@ -114,11 +124,37 @@ it('opens the standalone cart app with two screens and submits the selected acti
   expect(screen.getByRole('alert').textContent).toContain('Add a photo');
   await user.upload(screen.getByLabelText('Upload cart photo'), new File(['test-image'], 'bin.jpg', { type: 'image/jpeg' }));
   await user.click(screen.getByRole('button', { name: 'Back' }));
-  expect(screen.getByLabelText('RPC#')).toHaveProperty('value', 'RPC00001234');
+  expect(screen.getByLabelText('Old bin RPC# (optional)')).toHaveProperty('value', '000042');
+  expect(screen.getByLabelText('New bin RPC#')).toHaveProperty('value', 'RPC00001234');
   await user.click(screen.getByRole('button', { name: 'Next' }));
   await user.click(screen.getByRole('button', { name: 'Submit cart entry' }));
   expect(await screen.findByRole('heading', { name: 'Bin replaced' })).toBeTruthy();
+  expect(screen.getByText('Old bin RPC# 000042')).toBeTruthy();
+  expect(screen.getByText('New bin RPC# RPC00001234')).toBeTruthy();
   expect(save).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole('button', { name: 'Log another cart' }));
+  await user.selectOptions(screen.getByLabelText('Action'), 'replaced');
+  expect(screen.getByLabelText('Old bin RPC# (optional)')).toHaveProperty('value', '');
+  expect(screen.getByLabelText('New bin RPC#')).toHaveProperty('value', '');
+});
+
+it('shows one RPC for deliveries and allows a replacement when the old label is unreadable', async () => {
+  const user = userEvent.setup();
+  render(await CartDeliveryPage());
+  const action = screen.getByLabelText('Action');
+  await user.selectOptions(action, 'replaced');
+  await user.type(screen.getByLabelText('Old bin RPC# (optional)'), 'old-label');
+  await user.selectOptions(action, 'delivered');
+  expect(screen.getAllByRole('textbox')).toEqual([screen.getByLabelText('Delivered bin RPC#')]);
+  await user.type(screen.getByLabelText('Delivered bin RPC#'), '000123');
+  await user.selectOptions(action, 'replaced');
+  expect(screen.getByLabelText('Old bin RPC# (optional)')).toHaveProperty('value', '');
+  expect(screen.getByLabelText('New bin RPC#')).toHaveProperty('value', '000123');
+  await user.type(screen.getByRole('combobox', { name: 'Service address' }), '123 test');
+  await user.click(await screen.findByRole('option', { name: /123 Test Street/ }));
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(screen.getByRole('heading', { name: 'Cart photo' })).toBeTruthy();
+  expect(screen.getByText('Old bin RPC# Not recorded')).toBeTruthy();
 });
 
 function mockLabelCamera() {
@@ -140,8 +176,9 @@ it('uses print first, ignores a cancelled read and immediately tries the barcode
     .mockResolvedValueOnce('RPC000020').mockResolvedValue('');
   try {
     render(await CartDeliveryPage());
-    const open = screen.getByRole('button', { name: 'Scan cart label' });
-    const rpc = screen.getByLabelText('RPC#');
+    await user.selectOptions(screen.getByLabelText('Action'), 'replaced');
+    const open = screen.getByRole('button', { name: 'Scan old bin label' });
+    const rpc = screen.getByLabelText('Old bin RPC# (optional)');
     await user.click(open);
     await waitFor(() => expect(scanner.print).toHaveBeenCalledOnce());
     await user.click(screen.getByRole('button', { name: 'Close scanner' }));
@@ -151,8 +188,9 @@ it('uses print first, ignores a cancelled read and immediately tries the barcode
     await waitFor(() => expect(rpc).toHaveProperty('value', 'RPC000020'));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(scanner.barcode).not.toHaveBeenCalled();
-    await user.click(open);
-    await waitFor(() => expect(rpc).toHaveProperty('value', '000019'));
+    await user.click(screen.getByRole('button', { name: 'Scan new bin label' }));
+    await waitFor(() => expect(screen.getByLabelText('New bin RPC#')).toHaveProperty('value', '000019'));
+    expect(rpc).toHaveProperty('value', 'RPC000020');
     expect(scanner.print).toHaveBeenCalledTimes(3);
     expect(scanner.barcode).toHaveBeenCalledOnce();
     expect(scanner.stop).toHaveBeenCalledTimes(3);
@@ -161,7 +199,7 @@ it('uses print first, ignores a cancelled read and immediately tries the barcode
   } finally { play.mockRestore(); }
 });
 
-it('starts loading OCR during address entry and waits for the first text read on a cold start', async () => {
+it('starts loading OCR after action selection and waits for the first text read on a cold start', async () => {
   const user = userEvent.setup();
   const play = mockLabelCamera();
   let ready!: (worker: { terminate: typeof scanner.terminate }) => void;
@@ -170,15 +208,15 @@ it('starts loading OCR during address entry and waits for the first text read on
   scanner.print.mockResolvedValue('RPC000018');
   try {
     render(await CartDeliveryPage());
-    await user.type(screen.getByRole('combobox', { name: 'Service address' }), '123');
+    await user.selectOptions(screen.getByLabelText('Action'), 'delivered');
     await waitFor(() => expect(scanner.loadText).toHaveBeenCalledOnce());
-    const open = screen.getByRole('button', { name: 'Scan cart label' });
+    const open = screen.getByRole('button', { name: 'Scan delivered bin label' });
     await user.click(open);
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/loading the text reader/i));
     expect(scanner.barcode).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('RPC#')).toHaveProperty('value', '');
+    expect(screen.getByLabelText('Delivered bin RPC#')).toHaveProperty('value', '');
     ready({ terminate: scanner.terminate });
-    await waitFor(() => expect(screen.getByLabelText('RPC#')).toHaveProperty('value', 'RPC000018'));
+    await waitFor(() => expect(screen.getByLabelText('Delivered bin RPC#')).toHaveProperty('value', 'RPC000018'));
     expect(scanner.barcode).not.toHaveBeenCalled();
     expect(scanner.loadText).toHaveBeenCalledOnce();
   } finally { play.mockRestore(); }
@@ -187,12 +225,13 @@ it('starts loading OCR during address entry and waits for the first text read on
 it('falls back to the barcode when the text reader fails to load', async () => {
   const user = userEvent.setup();
   const play = mockLabelCamera();
-  scanner.loadText.mockRejectedValueOnce(new Error('Text reader offline'));
+  scanner.loadText.mockRejectedValue(new Error('Text reader offline'));
   scanner.barcode.mockReturnValue('000017');
   try {
     render(await CartDeliveryPage());
-    await user.click(screen.getByRole('button', { name: 'Scan cart label' }));
-    await waitFor(() => expect(screen.getByLabelText('RPC#')).toHaveProperty('value', '000017'));
+    await user.selectOptions(screen.getByLabelText('Action'), 'delivered');
+    await user.click(screen.getByRole('button', { name: 'Scan delivered bin label' }));
+    await waitFor(() => expect(screen.getByLabelText('Delivered bin RPC#')).toHaveProperty('value', '000017'));
     expect(scanner.print).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
   } finally { play.mockRestore(); }

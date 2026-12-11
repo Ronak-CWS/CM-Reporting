@@ -84,6 +84,7 @@ async function initializeSchema(database: StorageDatabase) {
       registered_community TEXT NOT NULL,
       site_address TEXT NOT NULL,
       rpc_number TEXT NOT NULL,
+      replaced_bin_rpc_number TEXT,
       recorded_at TEXT NOT NULL,
       recorded_by TEXT NOT NULL,
       photo_storage_key TEXT NOT NULL,
@@ -94,10 +95,14 @@ async function initializeSchema(database: StorageDatabase) {
     )`),
     database.prepare(EMAIL_OUTBOX_SQL),
   ]);
-  const binActionColumn = database.prepare("SELECT 1 FROM pragma_table_info('cart_deliveries') WHERE name = 'bin_action'");
-  if (!await binActionColumn.first()) {
-    try { await database.prepare("ALTER TABLE cart_deliveries ADD COLUMN bin_action TEXT CHECK (bin_action IN ('recovered', 'replaced'))").run(); }
-    catch (error) { if (!await binActionColumn.first()) throw error; } // Another process may have upgraded it first.
+  for (const [name, upgrade] of [
+    ['bin_action', "ALTER TABLE cart_deliveries ADD COLUMN bin_action TEXT CHECK (bin_action IN ('recovered', 'replaced'))"],
+    ['replaced_bin_rpc_number', 'ALTER TABLE cart_deliveries ADD COLUMN replaced_bin_rpc_number TEXT'],
+  ]) {
+    const column = database.prepare("SELECT 1 FROM pragma_table_info('cart_deliveries') WHERE name = ?").bind(name);
+    if (await column.first()) continue;
+    try { await database.prepare(upgrade).run(); }
+    catch (error) { if (!await column.first()) throw error; } // Another process may have upgraded it first.
   }
   await database.prepare('PRAGMA optimize').run();
 }

@@ -48,9 +48,9 @@ describe('manual blocked-call email', () => {
     await workbook.xlsx.load(Buffer.from(await empty.arrayBuffer()) as unknown as ExcelJS.Buffer);
     expect(workbook.getWorksheet('Cart deliveries')?.getCell('A5').text).toContain('No cart entries');
     expect(smtp.send).not.toHaveBeenCalled();
-    fixture.database.prepare(`INSERT INTO cart_deliveries (id,action,bin_action,registered_community,site_address,rpc_number,recorded_at,
+    fixture.database.prepare(`INSERT INTO cart_deliveries (id,action,bin_action,registered_community,site_address,rpc_number,replaced_bin_rpc_number,recorded_at,
       recorded_by,photo_storage_key,photo_name,photo_type,photo_size,request_hash)
-      VALUES ('cart','delivered','replaced','Anzac','Test address','000314','2026-11-10T05:55:00.000Z','Driver',?,'cart.png','image/png',1000,'fixture')`).run(fixture.keys[0]);
+      VALUES ('cart','delivered','replaced','Anzac','Test address','000314','000008','2026-11-10T05:55:00.000Z','Driver',?,'cart.png','image/png',1000,'fixture')`).run(fixture.keys[0]);
     const params = { startDate: '2026-11-08', endDate: '2026-11-09' };
     const preview = await download(new Request('https://cm.test/api/test?format=cart-delivery-xlsx&' + new URLSearchParams(params)));
     expect(preview.headers.get('Content-Disposition')).toContain('cart-deliveries-2026-11-08_to_2026-11-09.xlsx');
@@ -58,6 +58,9 @@ describe('manual blocked-call email', () => {
     const sheet = workbook.getWorksheet('Cart deliveries')!;
     expect(sheet.getCell('C5').text).toBe('Bin replaced');
     expect(sheet.getCell('F5').text).toBe('000314');
+    expect(sheet.getCell('G4').text).toBe('Old bin RPC#');
+    expect(sheet.getCell('G5').value).toBe('000008');
+    expect(sheet.getCell('I4').text).toBe('Cart photo');
     expect(sheet.getImages()).toHaveLength(1);
     expect(await (await GET(new Request('https://cm.test/api/test?day=2026-11-09'))).json()).toMatchObject({ cartDeliveryCount: 1 });
     const formats = ['pdf', 'xlsx', 'complaints-xlsx', 'cart-delivery-xlsx'];

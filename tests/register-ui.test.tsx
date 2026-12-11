@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RegisterView } from '../app/ReportingApp';
+import CartDeliveryView from '../app/components/CartDeliveryView';
 import { edmontonDateKey } from '../lib/report-time';
 import { reportingWeekLabel, reportingWeekStart } from '../lib/report-weeks';
 import type { ReportRecord } from '../lib/report-types';
@@ -31,6 +32,21 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('lazy register', () => {
+  it('shows both RPCs on a replacement and retains the recorded action on older recoveries', async () => {
+    const cart = { id: '1', siteAddress: '123 Test Street', registeredCommunity: 'Fort McMurray', recordedBy: 'Driver',
+      recordedAt: '2026-12-11T12:00:00Z', photoUrl: '/cart.png', referenceNumber: 'CM-CART-000001', rpcNumber: '00002' };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ total: 2, nextCursor: null, records: [
+      { ...cart, action: 'replaced', replacedBinRpcNumber: '00001' },
+      { ...cart, id: '2', referenceNumber: 'CM-CART-000002', action: 'recovered', rpcNumber: '00003' },
+    ] })));
+    render(<CartDeliveryView />);
+    const row = (await screen.findByText('Bin replaced')).closest('summary')!;
+    expect(within(row).getByText('New bin RPC# 00002')).toBeTruthy();
+    expect(within(row).getByText('Old bin RPC# 00001')).toBeTruthy();
+    const recovery = screen.getByText('Bin recovered').closest('summary')!;
+    expect(within(recovery).getByText('00003')).toBeTruthy();
+    expect(within(recovery).queryByText(/Old bin RPC#/)).toBeNull();
+  });
   it('shows each blocked-call street or pickup address in its own column', async () => {
     const record = { ...makeRecord(1), recordType: 'daily' as const, siteAddress: '53 POPLAR CRESCENT', customerAddress: '', issueDescription: 'A bin was left on the sidewalk.' };
     vi.stubGlobal('fetch', vi.fn(async (input: string) => new URL(input, 'https://cm.test').searchParams.get('groupBy') === 'week'

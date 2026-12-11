@@ -283,7 +283,7 @@ it('lets a driver scan and submit a cart while reserving the register and saved 
   const register = '/api/cart-deliveries';
   const photoRoute = register + '/' + id + '/photo';
   const asset = '/api/cart-ocr/worker.min.js';
-  const form = () => reportForm(id, { action: 'recovered', siteAddress: '123 Test Street', rpcNumber: '00008', recordedBy: 'Other author' });
+  const form = () => reportForm(id, { action: 'delivered', siteAddress: '123 Test Street', rpcNumber: '00008', recordedBy: 'Other author' });
   const submit = (session: string, source = origin) => driverCart(request(driverRoute, { method: 'POST', headers: { origin: source }, body: form() }, session));
   expect((await submit(office)).status).toBe(401);
   expect((await submit(cookie, 'https://other.invalid')).status).toBe(403);
@@ -302,7 +302,7 @@ it('lets a driver scan and submit a cart while reserving the register and saved 
   const photoContext = { params: Promise.resolve({ id }) };
   expect((await cartPhoto(request(photoRoute, {}, cookie), photoContext)).status).toBe(401);
   const result = await (await listCarts(request(register, {}, office))).json() as { records: unknown[] };
-  expect(result.records).toEqual([expect.objectContaining({ action: 'recovered', recordedBy: 'Driver', rpcNumber: '00008' })]);
+  expect(result.records).toEqual([expect.objectContaining({ action: 'delivered', recordedBy: 'Driver', rpcNumber: '00008', replacedBinRpcNumber: null })]);
   const proof = await cartPhoto(request(photoRoute, {}, office), photoContext);
   expect(Buffer.from(await proof.arrayBuffer())).toEqual(photoBytes);
 });

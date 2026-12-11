@@ -12,7 +12,7 @@ Pickup and street reports offer **Bin spacing**, **Obstruction**, **Bin not out*
 
 For **OOPs**, drivers may enter tag details or leave them blank. Any entered details appear in the review and are saved with the tag reason in reports. Existing reports retain their saved reasons.
 
-On the first **Cart Delivery** screen, select the service address, enter or scan the RPC#, and choose **Bin recovered** or **Bin replaced**. Choose **Scan cart label** and center the printed RPC# in the frame. The scanner fills the RPC# and closes as soon as it reads the print confidently. If it cannot read the print, it tries the barcode on the same frame. The text reader starts loading while the driver enters the service address. Drivers can correct the number in the field. Select **Next** to take or upload a photo and submit. **Back** keeps the details and photo available for corrections.
+On the first **Cart Delivery** screen, choose **Bin delivered** or **Bin replaced**. A delivery needs the delivered bin’s RPC#. For a replacement, enter the old bin’s RPC# first if its label is readable, then enter the new bin’s RPC#. You can type either number or use the scan button beside its field. Center the printed RPC# in the frame. The scanner tries the barcode if the print is unclear, and you can correct the result by hand. Select the service address and choose **Next** to take or upload a photo and submit. **Back** keeps the details and photo available for corrections.
 
 ## Test locally
 

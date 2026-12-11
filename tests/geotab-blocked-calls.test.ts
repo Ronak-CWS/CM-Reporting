@@ -92,17 +92,22 @@ const uncertain = async () => null;
 describe('Geotab blocked calls', () => {
   it('imports both rules, joins exact exceptions and camera channels, retries late media, and preserves office edits', async () => {
     const { flags, requests, client, download } = geotabFixture();
-    const clear = photoReviewer('vision-fixture', async (url, init) => {
-      expect(String(url)).toMatch(/^http:\/\/127\.0\.0\.1:/);
-      const prompt = JSON.parse(String(init?.body));
-      expect(prompt.messages[0].images).toEqual([Buffer.from(jpg).toString('base64'), Buffer.from(sideJpg).toString('base64')]);
-      return Response.json({ message: { content: JSON.stringify({ clear: true, scope: 'pickup', reason: 'obstruction', evidence: 'A parked car is across the lift path.' }) } });
-    });
-    expect(await syncGeotabBlockedCalls(now, client, download, clear)).toEqual({ created: 1, waiting: 1, failed: 0, dispatchReview: 0 });
+    const evidence = 'A parked car is across the lift path.';
+    const modelRequest = vi.fn<typeof fetch>(async () => Response.json({
+      message: { content: JSON.stringify({ clear: true, scope: 'pickup', reason: 'obstruction', evidence }) },
+    }));
+    const review = photoReviewer('vision-fixture', modelRequest);
+    expect(await syncGeotabBlockedCalls(now, client, download, review)).toEqual({ created: 1, waiting: 1, failed: 0, dispatchReview: 0 });
+    expect(modelRequest).toHaveBeenCalledTimes(1);
+    const [url, init] = modelRequest.mock.calls[0];
+    expect(String(url)).toMatch(/^http:\/\/127\.0\.0\.1:/);
+    const prompt = JSON.parse(String(init?.body));
+    expect(prompt.messages).toEqual([expect.objectContaining({ images: [Buffer.from(sideJpg).toString('base64')] })]);
     const [first] = await listReportRecords();
     expect(first).toMatchObject({ siteAddress: '123 Test Street', registeredCommunity: 'Test community', status: 'Open',
       employeeName: 'Example Driver', occurredAt: '2026-12-08T11:12:00-06:00', blockage: { reasonCode: 'obstruction' } });
     expect(first.blockage?.notes).toContain('ASL-051');
+    expect(first.blockage?.notes).toContain('Extension 3 side photo: ' + evidence);
     expect(first.photos.map(p => p.fileName)).toEqual(['Road camera.jpg', 'Side camera - extension 3.jpg']);
     expect((await readReportPhoto(first.id, first.photos[0].id))?.object.body).toEqual(jpg);
     expect((await readReportPhoto(first.id, first.photos[1].id))?.object.body).toEqual(sideJpg);
@@ -141,13 +146,19 @@ describe('Geotab blocked calls', () => {
   });
 
   it('uses dispatch review for uncertain, invalid, or unavailable model results', async () => {
-    const photos = ['road','side'].map(fileName => ({ fileName, contentType: 'image/jpeg', bytes: jpg.slice().buffer }));
-    for (const answer of [{ clear: false, reason: 'obstruction' }, { clear: true, reason: 'invented' }, { clear: true, reason: 'obstruction', evidence: '' }]) {
+    const sidePhoto = { fileName: 'Side camera - extension 3.jpg', contentType: 'image/jpeg', bytes: sideJpg.slice().buffer };
+    for (const answer of [{ clear: false, reason: 'obstruction' }, { clear: true, reason: 'invented' }, { clear: true, reason: 'bin_spacing', evidence: 'Too close' }, { clear: true, reason: 'oops_tag', evidence: 'Paper' }, { clear: true, reason: 'obstruction', evidence: '' }]) {
       const review = photoReviewer('fixture', async () => Response.json({ message: { content: JSON.stringify({ scope: 'pickup', ...answer }) } }));
-      expect(await review(photos)).toBeNull();
+      expect(await review(sidePhoto)).toBeNull();
     }
-    expect(await photoReviewer('fixture', async () => { throw new Error('offline'); })(photos)).toBeNull();
-    expect(await photoReviewer('off', async () => { throw new Error('must not be called'); })(photos)).toBeNull();
+    const empty = photoReviewer('fixture', async () => Response.json({ message: { content: JSON.stringify({ clear: true, scope: 'pickup', reason: 'bins_not_out', evidence: 'The pickup spot is visible and empty.' }) } }));
+    expect(await empty(sidePhoto)).toMatchObject({ reasonCode: 'bins_not_out', reasonLabel: 'Bin not out' });
+    const offline = vi.fn<typeof fetch>().mockRejectedValue(new Error('offline'));
+    expect(await photoReviewer('fixture', offline)(sidePhoto)).toBeNull();
+    expect(offline).toHaveBeenCalledTimes(1);
+    const disabled = vi.fn<typeof fetch>();
+    expect(await photoReviewer('off', disabled)(sidePhoto)).toBeNull();
+    expect(disabled).not.toHaveBeenCalled();
   });
 });
 

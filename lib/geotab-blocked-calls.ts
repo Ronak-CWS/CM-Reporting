@@ -37,7 +37,7 @@ function makeReport(trigger: Trigger, vehicle: string, driver: string, location:
   const notes = [
     `Truck ${vehicle}. Geotab trigger: ${trigger.rule}. Event ID: ${trigger.id}.`,
     gps && `Event GPS: ${gps}.`, !approved && 'The service address was unverified at import.',
-    assessment && 'Photo assessment at import: ' + assessment.evidence,
+    assessment && 'Extension 3 side photo: ' + assessment.evidence,
   ].filter(Boolean).join(' ');
   const blockage = { scope, reasonCode: assessment?.reasonCode || '', reasonLabel: assessment?.reasonLabel || 'Dispatch review needed',
     notes, streetFrom: '', streetTo: '', vehiclePlates: '' };
@@ -56,7 +56,7 @@ function makeReport(trigger: Trigger, vehicle: string, driver: string, location:
   };
 }
 
-export async function syncGeotabBlockedCalls(now: Date, client = geotabClient(), download = downloadSnapshot, review = photoReviewer()) {
+export async function syncGeotabBlockedCalls(now: Date, client = geotabClient(), download = downloadSnapshot, reviewSidePhoto = photoReviewer()) {
   await ensureSchema();
   const { sqlite: db } = getLocalStorage();
   initializeNightlyStore(db);
@@ -103,15 +103,15 @@ export async function syncGeotabBlockedCalls(now: Date, client = geotabClient(),
         continue;
       }
       step = 'downloading snapshots';
-      const photos = await Promise.all([download('road', road.url), download('auxiliary_3', side.url)]);
+      const [roadPhoto, sidePhoto] = await Promise.all([download('road', road.url), download('auxiliary_3', side.url)]);
       step = 'looking up event location and driver';
       const vehicle = events.find(event => event.deviceName)?.deviceName || await client.name('Device', trigger.deviceId) || trigger.deviceId;
       const driver = await client.name('User', trigger.driverId || events[0]?.driverId);
       const location = await client.location(trigger);
-      step = 'reviewing photos';
-      const assessment = await review(photos);
+      step = 'reviewing extension 3 side photo';
+      const assessment = await reviewSidePhoto(sidePhoto);
       step = 'saving the report';
-      await createReportRecord(makeReport(trigger, vehicle, driver, location, assessment, now, openFrom), photos, id);
+      await createReportRecord(makeReport(trigger, vehicle, driver, location, assessment, now, openFrom), [roadPhoto, sidePhoto], id);
       mark.run('imported', id);
       counts.created++;
       if (!assessment) counts.dispatchReview++;

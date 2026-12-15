@@ -56,7 +56,12 @@ function makeReport(trigger: Trigger, vehicle: string, driver: string, location:
   };
 }
 
-export async function syncGeotabBlockedCalls(now: Date, client = geotabClient(), download = downloadSnapshot, reviewSidePhoto = photoReviewer()) {
+export async function syncGeotabBlockedCalls(
+  now: Date,
+  client = geotabClient(),
+  download = downloadSnapshot,
+  reviewSidePhoto = process.env.CM_GEOTAB_VISION_ENABLED?.trim().toLowerCase() === 'true' ? photoReviewer() : undefined,
+) {
   await ensureSchema();
   const { sqlite: db } = getLocalStorage();
   initializeNightlyStore(db);
@@ -108,8 +113,11 @@ export async function syncGeotabBlockedCalls(now: Date, client = geotabClient(),
       const vehicle = events.find(event => event.deviceName)?.deviceName || await client.name('Device', trigger.deviceId) || trigger.deviceId;
       const driver = await client.name('User', trigger.driverId || events[0]?.driverId);
       const location = await client.location(trigger);
-      step = 'reviewing extension 3 side photo';
-      const assessment = await reviewSidePhoto(sidePhoto);
+      let assessment: PhotoAssessment | null = null;
+      if (reviewSidePhoto) {
+        step = 'reviewing extension 3 side photo';
+        assessment = await reviewSidePhoto(sidePhoto);
+      }
       step = 'saving the report';
       await createReportRecord(makeReport(trigger, vehicle, driver, location, assessment, now, openFrom), [roadPhoto, sidePhoto], id);
       mark.run('imported', id);

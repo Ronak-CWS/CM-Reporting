@@ -90,6 +90,27 @@ function geotabFixture() {
 const uncertain = async () => null;
 
 describe('Geotab blocked calls', () => {
+  it.each([undefined, 'false'])('assigns Placement on import when vision enablement is %s', async enabled => {
+    vi.stubEnv('CM_GEOTAB_VISION_ENABLED', enabled);
+    vi.stubEnv('CM_GEOTAB_VISION_MODEL', 'qwen3.5:4b');
+    const { flags, client, download } = geotabFixture();
+    flags.sideReady = true;
+    const modelRequest = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected model request'));
+    try {
+      expect(await syncGeotabBlockedCalls(now, client, download)).toMatchObject({ created: 2, placement: 2, failed: 0 });
+      const records = await listReportRecords();
+      expect(records).toHaveLength(2);
+      for (const record of records) {
+        expect(record).toMatchObject({ rootCause: 'Placement', blockage: { scope: 'pickup', reasonCode: 'placement', reasonLabel: 'Placement' } });
+        expect(record.issueDescription).toContain('Reason: Placement.');
+        expect(record.photos.map(photo => photo.fileName)).toEqual(['Road camera.jpg', 'Side camera - extension 3.jpg']);
+      }
+      expect(modelRequest).not.toHaveBeenCalled();
+    } finally {
+      modelRequest.mockRestore();
+    }
+  });
+
   it('imports both rules, joins exact exceptions and camera channels, retries late media, and preserves office edits', async () => {
     const { flags, requests, client, download } = geotabFixture();
     const evidence = 'A parked car is across the lift path.';

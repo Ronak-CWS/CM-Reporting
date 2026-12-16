@@ -89,6 +89,8 @@ export async function syncGeotabBlockedCalls(
     if (saved.get(id)) { mark.run('imported', id); continue; }
     pending.push({ trigger, id });
   }
+  pending.sort((a, b) => Date.parse(a.trigger.occurredAt) - Date.parse(b.trigger.occurredAt)
+    || a.trigger.id.localeCompare(b.trigger.id));
   const cameras = await client.recordingsByException(from, now, new Map(pending.map(({trigger}) => [trigger.id, trigger.deviceId])));
   for (const { trigger, id } of pending) {
     let step = 'retrieving camera recordings';

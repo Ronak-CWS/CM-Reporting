@@ -159,6 +159,16 @@ describe('Geotab blocked calls', () => {
     expect((await listReportRecords())[0].blockage?.notes).toContain('Camera test w/ Aux trigger');
   });
 
+  it('saves ready calls from both rules oldest first even when Geotab returns the newest first', async () => {
+    const fixture = geotabFixture();
+    fixture.flags.sideReady = true;
+    const result = await syncGeotabBlockedCalls(now, fixture.client, fixture.download, uncertain);
+    expect(result.created).toBe(2);
+    const saved = getLocalStorage().sqlite.prepare(`SELECT e.exception_id FROM report_records r
+      JOIN geotab_blocked_events e ON e.report_id = r.id ORDER BY r.rowid`).all();
+    expect(saved.map(row => row.exception_id)).toEqual(['ex1', 'ex0']);
+  });
+
   it('records a late Geotab call from the prior week as resolved', async () => {
     const fixture = geotabFixture();
     fixture.flags.sideReady = true;

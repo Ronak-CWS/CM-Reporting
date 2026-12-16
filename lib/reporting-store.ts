@@ -237,14 +237,20 @@ const recordOrder = 'r.occurred_at DESC, r.created_at DESC, r.id DESC';
 export async function queryReportWeeks(filters: ReportFilters): Promise<ReportWeeks> {
   await ensureSchema();
   const where = recordWhere(filters);
+  const isComplaint = filters.type === 'complaint';
+  const resolvedColumn = isComplaint ? ", count(*) FILTER (WHERE r.status = 'Resolved') AS resolved" : '';
   // Strip the stored offset before SQLite date arithmetic so late Sunday reports
   // stay in their Mountain calendar week rather than moving to Monday in UTC.
   const result = await getDatabase().prepare(`SELECT
     date(substr(r.occurred_at, 1, 10), '-' || ((CAST(strftime('%w', substr(r.occurred_at, 1, 10)) AS INTEGER) + 6) % 7) || ' days') AS week_start,
-    count(*) AS total
+    count(*) AS total${resolvedColumn}
     FROM report_records r WHERE ${where.sql}
     GROUP BY week_start ORDER BY week_start DESC`).bind(...where.values).all<DatabaseRow>();
-  const weeks = result.results.map((row) => ({ start: asText(row.week_start), total: Number(row.total) }));
+  const weeks = result.results.map((row) => ({
+    start: asText(row.week_start),
+    total: Number(row.total),
+    ...(isComplaint ? { resolved: Number(row.resolved) } : {}),
+  }));
   return { weeks, total: weeks.reduce((sum, week) => sum + week.total, 0) };
 }
 

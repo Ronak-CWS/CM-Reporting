@@ -368,7 +368,10 @@ function RegisterWeek({ week, mode, query, revision, current, initiallyOpen, onO
       <button type="button" id={`${id}-heading`} className="register-week__toggle" aria-expanded={open} aria-controls={`${id}-records`}
         onClick={() => { setVisited(true); setOpen(!open); }}>
         <span className="register-week__date">{current ? <span className="register-week__current">This week</span> : null}<strong>{label}</strong></span>
-        <span className="register-week__count">{week.total.toLocaleString()} {noun}</span>
+        <span className="register-week__count">
+          {week.total.toLocaleString()} {noun}
+          {isComplaint && week.resolved !== undefined && ` · ${week.resolved.toLocaleString()} resolved`}
+        </span>
         <span className="register-week__action">{open ? 'Hide' : 'Show'}<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></span>
       </button>
     </h2>

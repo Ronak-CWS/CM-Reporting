@@ -60,6 +60,9 @@ describe('register pages', () => {
       expect(overview.overview).toMatchObject({ todayRecords: 2, openActions: 2, todayComplaints: 1 });
       expect(overview.records.map(row => row.id)).toEqual(['01104', '00002']);
       expect(await (await get('groupBy=week&' + north)).json()).toEqual({ total: 2, weeks: [{ start: reportingWeekStart(), total: 2 }] });
+      expect(await (await get('type=complaint&groupBy=week&' + north)).json()).toEqual({
+        total: 1, weeks: [{ start: reportingWeekStart(), total: 1, resolved: 0 }],
+      });
       for (const invalid of ['region=North', north + '&' + south]) expect((await get(invalid)).status).toBe(400);
       const url = 'https://cm.test/api/export?type=complaints&' + north;
       const csv = await (await exportRecords(new Request(url + '&format=csv'))).text();
@@ -82,9 +85,12 @@ describe('register pages', () => {
 
   it('counts all matching reports by week, independently of record pagination', async () => {
     const result = await (await get('type=complaint&groupBy=week')).json() as ReportWeeks;
-    expect(result).toEqual({ total: 1104, weeks: [{ start: reportingWeekStart(), total: 1103 }, { start: '2024-02-26', total: 1 }] });
+    expect(result).toEqual({ total: 1104, weeks: [
+      { start: reportingWeekStart(), total: 1103, resolved: 552 },
+      { start: '2024-02-26', total: 1, resolved: 0 },
+    ] });
     const filtered = await (await get('type=complaint&groupBy=week&status=Open&priority=High&q=Old&dateMode=day&from=2024-02-29&to=2024-02-29')).json();
-    expect(filtered).toEqual({ total: 1, weeks: [{ start: '2024-02-26', total: 1 }] });
+    expect(filtered).toEqual({ total: 1, weeks: [{ start: '2024-02-26', total: 1, resolved: 0 }] });
     expect(await (await get('type=daily&groupBy=week')).json()).toEqual({ total: 1, weeks: [{ start: reportingWeekStart(), total: 1 }] });
   });
 
@@ -156,7 +162,7 @@ describe('register pages', () => {
     expect(new Set(records.map((record) => record.id)).size).toBe(183);
     expect(new Set(records.map((record) => record.status))).toEqual(new Set(['Open', 'In progress']));
     expect(records.every((record) => record.recordType === 'complaint' && record.priority === 'High')).toBe(true);
-    expect(await (await get(`${query}&groupBy=week`)).json()).toEqual({ total: 183, weeks: [{ start: reportingWeekStart(), total: 183 }] });
+    expect(await (await get(`${query}&groupBy=week`)).json()).toEqual({ total: 183, weeks: [{ start: reportingWeekStart(), total: 183, resolved: 0 }] });
     const exported = await exportRecords(new Request(`https://cm.test/api/export?${query.replace('type=complaint', 'type=complaints')}`));
     expect(exported.status).toBe(200);
     const csv = await exported.text();
@@ -192,7 +198,7 @@ describe('register pages', () => {
       expect(new Set(records.map((record) => record.id)).size).toBe(184);
       expect(new Set(records.map((record) => record.priority))).toEqual(new Set(['High', 'Urgent']));
       expect(records.every((record) => record.recordType === 'complaint' && ['Open', 'In progress'].includes(record.status))).toBe(true);
-      expect(await (await get(`${query}&groupBy=week`)).json()).toEqual({ total: 184, weeks: [{ start: reportingWeekStart(), total: 184 }] });
+      expect(await (await get(`${query}&groupBy=week`)).json()).toEqual({ total: 184, weeks: [{ start: reportingWeekStart(), total: 184, resolved: 0 }] });
       const exportQuery = query.replace('type=complaint', 'type=complaints');
       const exported = await exportRecords(new Request(`https://cm.test/api/export?${exportQuery}`));
       expect(exported.status).toBe(200);

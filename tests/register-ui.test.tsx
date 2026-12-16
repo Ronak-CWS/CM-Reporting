@@ -72,8 +72,11 @@ describe('lazy register', () => {
     const previous = earlier.toISOString().slice(0, 10);
     const fetcher = vi.fn(async (input: string) => {
       const params = new URL(input, 'https://cm.test').searchParams;
-      if (params.get('groupBy') === 'week') return Response.json({ weeks: [{ start: current, total: 1 }, { start: previous, total: 1 }], total: 2 });
-      return Response.json({ records: [makeRecord(params.get('from') === previous ? 2 : 1)], total: 1, nextCursor: null });
+      if (params.get('groupBy') === 'week') return Response.json({
+        weeks: [{ start: current, total: 1, resolved: 0 }, { start: previous, total: 1, resolved: 1 }], total: 2,
+      });
+      const record = params.get('from') === previous ? { ...makeRecord(2), status: 'Resolved' } : makeRecord(1);
+      return Response.json({ records: [record], total: 1, nextCursor: null });
     });
     vi.stubGlobal('fetch', fetcher);
     render(<RegisterView mode={mode} revision={0} onCreate={vi.fn()} onOpenRecord={vi.fn()} />);
@@ -86,6 +89,13 @@ describe('lazy register', () => {
     expect(screen.getByText('This week').closest('button')?.getAttribute('aria-expanded')).toBe('true');
     const older = screen.getByText(reportingWeekLabel(previous)).closest('button')!;
     expect(older.getAttribute('aria-expanded')).toBe('false');
+    if (mode === 'complaint') {
+      expect(screen.getByRole('button', { name: /1 complaint · 0 resolved/ })).toBeDefined();
+      expect(older.textContent).toContain('1 complaint · 1 resolved');
+    } else {
+      expect(older.textContent).toContain('1 blocked call');
+      expect(older.textContent).not.toContain('resolved');
+    }
     expect(fetcher).toHaveBeenCalledTimes(2);
     fireEvent.click(older);
     await screen.findByRole('button', { name: /^CM-CMP-0002/ });

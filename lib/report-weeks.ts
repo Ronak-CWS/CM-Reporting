@@ -1,7 +1,7 @@
 import { isCalendarDate } from './report-filters';
 import { edmontonDateKey } from './report-time';
 
-export interface ReportWeek { start: string; total: number }
+export interface ReportWeek { start: string; total: number; resolved?: number }
 export interface ReportWeeks { weeks: ReportWeek[]; total: number }
 
 // Work with calendar dates, not UTC conversions of Mountain report timestamps.

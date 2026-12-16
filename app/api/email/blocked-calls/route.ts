@@ -8,7 +8,7 @@ import { dailyEmailTime } from '../../../../lib/daily-blocked-call-email.js';
 import { reportPeriodFromQuery, selectedReportDay } from '../../../../lib/email-report-options';
 import { emailReportCounts } from '../../../../lib/email-report-data';
 import { getLocalStorage } from '../../../../lib/local-storage';
-import { isReportSizeError } from '../../../../lib/report-limits.js';
+import { isReportSizeError, reportAttachmentLimitBytes } from '../../../../lib/report-limits.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const code = safeEmailErrorCode(error);
     return Response.json({ error: error instanceof InputError ? error.message : isReportSizeError(error)
-      ? 'The selected reports exceed the attachment size limit. Choose a shorter date range or fewer attachments.' : code === 'EATTACHMENT'
+      ? `The selected reports exceed the ${reportAttachmentLimitBytes() / (1024 * 1024)} MiB attachment size limit. Choose a shorter date range or fewer attachments. The blocked-call PDF and Excel both include the same photos.` : code === 'EATTACHMENT'
       ? 'The report files could not be prepared with all photos. Check the saved photos and try again.'
       : 'The email could not be sent. Check the server email settings and try again.', code },
     { status: error instanceof InputError ? error.status : 503,

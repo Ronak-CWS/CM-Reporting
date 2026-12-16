@@ -16,6 +16,12 @@ describe('shared report size allowance', () => {
     vi.stubEnv('REPORT_ATTACHMENT_MAX_MB', value);
     expect(reportAttachmentLimitBytes).toThrow('5 to 30');
   });
+  it('tries the smallest photo profile when the text estimate exceeds the target and attachment space remains', () => {
+    const entry = [{ photos: [{}] }];
+    expect(reportImageBudget(entry, 100_000)).toBe(1);
+    expect(reportImageBudget(entry, 500_000, 100_000)).toBe(1);
+    expect(() => reportImageBudget(entry, 0)).toThrow();
+  });
   it('caps the maximum below the relay limit after base64 encoding and wrapping', () => {
     vi.stubEnv('REPORT_ATTACHMENT_MAX_MB', '30');
     const base64 = Math.ceil(reportAttachmentLimitBytes() / 3) * 4;

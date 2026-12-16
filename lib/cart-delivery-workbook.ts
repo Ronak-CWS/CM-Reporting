@@ -4,10 +4,10 @@ import { CART_ACTION_LABELS } from './cart-delivery.ts';
 import type { CartReportEntry } from './cart-delivery-report.ts';
 import { reportPeriodLabel, type ReportPeriod } from './email-report-options.ts';
 import { edmontonTimestamp } from './report-time.ts';
-import { reportImageBudget, reportPhotoCopies } from './report-attachment.js';
+import { createReportPhotoReader } from './report-attachment.js';
 import { reportSizeError } from './report-limits.js';
 
-async function addCartSheet(workbook: ExcelJS.Workbook, region: ReportRegion, entries: CartReportEntry[], period: ReportPeriod, directory: string, imageBudget: number) {
+async function addCartSheet(workbook: ExcelJS.Workbook, region: ReportRegion, entries: CartReportEntry[], period: ReportPeriod, readPhotos: ReturnType<typeof createReportPhotoReader>) {
   const sheet = workbook.addWorksheet(region, {
     views: [{ state: 'frozen', xSplit: 1, ySplit: 4, showGridLines: false }],
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:4' },
@@ -42,7 +42,7 @@ async function addCartSheet(workbook: ExcelJS.Workbook, region: ReportRegion, en
     row.getCell(2).numFmt = 'mmm d, yyyy h:mm AM/PM';
     row.getCell(6).numFmt = '@';
     row.getCell(7).numFmt = '@';
-    const [photo] = await reportPhotoCopies(entry, directory, imageBudget);
+    const [photo] = await readPhotos(entry);
     const scale = Math.min(185 / photo.width, 101 / photo.height);
     const image = workbook.addImage({ buffer: photo.content as unknown as ExcelJS.Buffer, extension: 'jpeg' });
     sheet.addImage(image, { tl: { col: 8.03, row: row.number - 0.95 }, ext: {
@@ -58,15 +58,15 @@ async function addCartSheet(workbook: ExcelJS.Workbook, region: ReportRegion, en
   sheet.headerFooter.oddFooter = '&LCM Reporting&RPage &P of &N';
 }
 
-export async function cartDeliveryWorkbook(directory: string, entries: CartReportEntry[], period: ReportPeriod, maxBytes: number) {
+export async function cartDeliveryWorkbook(directory: string, entries: CartReportEntry[], period: ReportPeriod, maxBytes: number, targetBytes = maxBytes) {
   try {
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'Collective Waste Solutions';
     workbook.title = 'Cart delivery register';
-    const imageBudget = entries.length ? reportImageBudget(entries, maxBytes) : 0;
+    const readPhotos = createReportPhotoReader(entries, directory, maxBytes, targetBytes);
     for (const region of REPORT_REGIONS) {
       const matches = entries.filter(entry => effectiveRegion(entry.region, entry.registeredCommunity) === region);
-      await addCartSheet(workbook, region, matches, period, directory, imageBudget);
+      await addCartSheet(workbook, region, matches, period, readPhotos);
     }
     const content = Buffer.from(await workbook.xlsx.writeBuffer());
     if (content.length > maxBytes) throw reportSizeError('The cart delivery workbook exceeds its attachment size limit.');

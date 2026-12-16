@@ -316,10 +316,15 @@ describe('manual blocked-call email', () => {
   });
 
   it('explains size limits separately from missing or corrupt photo evidence', async () => {
+    vi.stubEnv('REPORT_ATTACHMENT_MAX_MB', '12');
     const failure = Object.assign(new Error('private internal detail', { cause: reportSizeError('private byte budget') }), { code: 'EATTACHMENT' });
     const build = vi.spyOn(reportAttachments, 'dailyBlockedCallAttachments').mockRejectedValue(failure);
     try {
-      for (const response of [await POST(request()), await download(request('GET'))]) {
+      const manual = await POST(request());
+      const manualError = await manual.clone().text();
+      expect(manualError).toContain('12 MiB attachment size limit');
+      expect(manualError).toContain('same photos');
+      for (const response of [manual, await download(request('GET'))]) {
         expect(response.status).toBe(503);
         const body = await response.text();
         expect(body).toContain('attachment size limit');
@@ -328,5 +333,25 @@ describe('manual blocked-call email', () => {
       }
       expect(smtp.send).not.toHaveBeenCalled();
     } finally { build.mockRestore(); }
+  });
+
+  it('can send a PDF larger than half the allowance when the selected workbook fits in the remainder', async () => {
+    vi.stubEnv('REPORT_ATTACHMENT_MAX_MB', '5');
+    const content = Buffer.alloc(3 * 1024 * 1024);
+    const pdf = vi.spyOn(reportAttachments, 'dailyBlockedCallAttachments').mockImplementation(
+      async (_db, _directory, _ids, _period, limit = 0) => {
+        if (content.length > limit) throw reportSizeError('The PDF exceeds the available attachment space.');
+        return [{ filename: 'blocked-calls.pdf', contentType: 'application/pdf', content }];
+      });
+    try {
+      const response = await POST(jsonRequest({ from: 'test-sender@example.invalid', formats: ['pdf', 'xlsx'] }));
+      expect(response.status).toBe(200);
+      const files = smtp.send.mock.calls[0][0].attachments;
+      expect(files).toHaveLength(2);
+      expect(files[0].content.length + files[1].content.length).toBeLessThanOrEqual(5 * 1024 * 1024);
+      const book = new ExcelJS.Workbook();
+      await book.xlsx.load(files[1].content);
+      expect(book.getWorksheet('Southern Alberta')?.getImages()).toHaveLength(2);
+    } finally { pdf.mockRestore(); }
   });
 });

@@ -5,7 +5,7 @@ import nextEnv from '@next/env';
 import { dataDirectory } from '../lib/storage-config.ts';
 import { dailyBlockedCalls } from '../lib/daily-blocked-call-email.js';
 import { blockedCallReport } from '../lib/blocked-call-report.js';
-import { dailyBlockedCallAttachments, reportImageBudget, reportPhotoCopies } from '../lib/report-attachment.js';
+import { dailyBlockedCallAttachments, MAX_REPORT_PHOTO_BYTES, reportImageBudget, reportPhotoCopies } from '../lib/report-attachment.js';
 import { reportAttachmentLimitBytes } from '../lib/report-limits.js';
 
 function diagnosticError(error) {
@@ -57,7 +57,7 @@ export async function checkReport(directory, now = new Date()) {
     if (budget) {
       for (const entry of entries) {
         for (const [index, photo] of entry.photos.entries()) {
-          try { await reportPhotoCopies({ photos: [photo] }, directory, budget); }
+          try { await reportPhotoCopies({ photos: [photo] }, directory, budget, MAX_REPORT_PHOTO_BYTES); }
           catch (error) { issues.push({ stage: 'photo', reference: entry.report.reference_number,
             reportId: entry.report.id, photo: index + 1, contentType: photo.content_type, ...diagnosticError(error) }); }
         }

@@ -1,7 +1,7 @@
 import { REPORT_REGIONS, type ReportRegion } from './report-regions.ts';
 import ExcelJS from 'exceljs';
 import { blockedCallRegion, blockedCallDetailRows, cleanReportText, dailyBlockedCallReports } from './blocked-call-report.js';
-import { reportImageBudget, reportPhotoCopies } from './report-attachment.js';
+import { createReportPhotoReader } from './report-attachment.js';
 import { reportAttachmentLimitBytes, reportSizeError } from './report-limits.js';
 import { asReportPeriod, reportPeriodLabel, type ReportPeriod } from './email-report-options.ts';
 import type { BlockedCallSnapshot } from './email-report-data.ts';
@@ -29,7 +29,7 @@ function wrap(value: string, width: number) {
 }
 
 async function addBlockedSheet(workbook: ExcelJS.Workbook, region: ReportRegion, entries: ReturnType<typeof dailyBlockedCallReports>,
-  period: ReportPeriod, directory: string, imageBudget: number) {
+  period: ReportPeriod, readPhotos: ReturnType<typeof createReportPhotoReader>) {
   const multiDay = period.startDate !== period.endDate;
   const sheet = workbook.addWorksheet(region, {
     properties: { tabColor: { argb: GREEN } },
@@ -86,7 +86,7 @@ async function addBlockedSheet(workbook: ExcelJS.Workbook, region: ReportRegion,
       }
       return rows;
     });
-    const photos = await reportPhotoCopies(entry, directory, imageBudget);
+    const photos = await readPhotos(entry);
     const columns = photos.length <= 2 ? 2 : 3;
     const imageHeight = columns === 2 ? 130 : 104;
     const imageRows = [];
@@ -171,7 +171,7 @@ async function addBlockedSheet(workbook: ExcelJS.Workbook, region: ReportRegion,
 }
 
 /** Photo-inclusive daily workbook; existing register exports remain available. */
-export async function dailyBlockedCallWorkbook(database: DatabaseSync, directory: string, records: string[] | BlockedCallSnapshot[], day: string | ReportPeriod, maxReportBytes = reportAttachmentLimitBytes()) {
+export async function dailyBlockedCallWorkbook(database: DatabaseSync, directory: string, records: string[] | BlockedCallSnapshot[], day: string | ReportPeriod, maxReportBytes = reportAttachmentLimitBytes(), targetReportBytes = maxReportBytes) {
   try {
     const period = asReportPeriod(day);
     const multiDay = period.startDate !== period.endDate;
@@ -181,10 +181,10 @@ export async function dailyBlockedCallWorkbook(database: DatabaseSync, directory
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'Collective Waste Solutions';
     workbook.title = `${title} - ${label}`;
-    const imageBudget = reportImageBudget(entries, maxReportBytes);
+    const readPhotos = createReportPhotoReader(entries, directory, maxReportBytes, targetReportBytes);
     for (const region of REPORT_REGIONS) {
       const matches = entries.filter(entry => blockedCallRegion(entry) === region);
-      await addBlockedSheet(workbook, region, matches, period, directory, imageBudget);
+      await addBlockedSheet(workbook, region, matches, period, readPhotos);
     }
     const content = Buffer.from(await workbook.xlsx.writeBuffer());
     if (content.length > maxReportBytes) throw reportSizeError(`Prepared Excel report is ${content.length} bytes; the attachment limit is ${maxReportBytes} bytes.`);

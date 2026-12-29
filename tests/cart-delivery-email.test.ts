@@ -58,6 +58,67 @@ describe('cart delivery email attachment', () => {
       .toEqual([['Wood Buffalo', '000007', 1], ['Southern Alberta', '000008', 1]]);
   });
 
+  it('omits empty carts from the scheduled message and retains the saved choice for the next day', async () => {
+    const db = fixture.database;
+    saveAutomaticEmailSettings(db, { formats: ['pdf', 'cart-delivery-xlsx'], enabled: false });
+    db.exec('UPDATE blocked_call_email_settings SET enabled=1');
+    const due = new Date('2026-11-11T00:00:00Z');
+    expect(queueDailyBlockedCalls(db, due)).toBe(true);
+    expect(db.prepare('SELECT formats FROM report_email_groups').get()?.formats).toBe('["pdf"]');
+    addCart('2026-11-11T13:00:00.000Z', '000007');
+    const send = vi.fn().mockResolvedValue(undefined);
+    expect((await deliverQueuedEmails(db, { send, now: () => +due })).sent).toBe(1);
+    const message = send.mock.calls[0][0];
+    expect(message.subject).toBe('[CM Reporting] Blocked calls - 2026-11-10 (1 report)');
+    expect(message.text).toContain('Please find attached the report for');
+    expect(message.text).not.toMatch(/cart/i);
+    expect(message.attachments).toMatchObject([{ filename: 'blocked-calls-2026-11-10.pdf' }]);
+
+    const tomorrow = new Date('2026-11-12T00:00:00Z');
+    expect(queueDailyBlockedCalls(db, tomorrow)).toBe(true);
+    expect((await deliverQueuedEmails(db, { send, now: () => +tomorrow })).sent).toBe(1);
+    expect(send.mock.calls[1][0].attachments).toMatchObject([
+      { filename: 'blocked-calls-2026-11-11.pdf' }, { filename: 'cart-deliveries-2026-11-11.xlsx' },
+    ]);
+  });
+
+  it('skips the scheduled email when only an empty cart workbook was selected', () => {
+    const db = fixture.database;
+    saveAutomaticEmailSettings(db, { formats: ['cart-delivery-xlsx'], enabled: false });
+    db.exec('UPDATE blocked_call_email_settings SET enabled=1');
+    const due = new Date('2026-11-11T00:00:00Z');
+    expect(queueDailyBlockedCalls(db, due)).toBe(false);
+    addCart('2026-11-11T00:01:00.000Z', 'late');
+    expect(queueDailyBlockedCalls(db, new Date(+due + 120_000))).toBe(false);
+    expect(db.prepare('SELECT count(*) AS n FROM report_email_outbox').get()?.n).toBe(0);
+  });
+
+  it.each([['pdf', 'cart-delivery-xlsx'], ['cart-delivery-xlsx']])('checks older queued attachments against their saved cart entries (%#)', async (...formats) => {
+    const db = fixture.database;
+    const due = new Date('2026-11-11T00:00:00Z');
+    saveAutomaticEmailSettings(db, { formats: ['pdf'], enabled: false });
+    db.exec('UPDATE blocked_call_email_settings SET enabled=1');
+    expect(queueDailyBlockedCalls(db, due)).toBe(true);
+    // Simulate a message saved before empty cart attachments were excluded.
+    db.prepare('UPDATE report_email_groups SET formats = ?').run(JSON.stringify(formats));
+    db.exec("UPDATE report_email_outbox SET subject='Old cart subject', body='Old cart summary'");
+    addCart('2026-11-11T00:01:00.000Z', 'late');
+    const send = vi.fn().mockResolvedValue(undefined);
+    const result = await deliverQueuedEmails(db, { send, now: () => +due + 120_000 });
+    if (formats.includes('pdf')) {
+      expect(result).toEqual({ sent: 1, deferred: 0 });
+      const message = send.mock.calls[0][0];
+      expect(message.subject).toBe('[CM Reporting] Blocked calls - 2026-11-10 (1 report)');
+      expect(message.text).not.toMatch(/cart/i);
+      expect(message.attachments).toMatchObject([{ filename: 'blocked-calls-2026-11-10.pdf' }]);
+    } else {
+      expect(result).toEqual({ sent: 0, deferred: 0 });
+      expect(send).not.toHaveBeenCalled();
+      expect(db.prepare('SELECT superseded_at, sent_at FROM report_email_outbox').get())
+        .toMatchObject({ superseded_at: +due + 120_000, sent_at: null });
+    }
+  });
+
   it('preserves the cart details, photo and rolling dates through a scheduled retry', async () => {
     addCart('2026-11-09T13:00:00.000Z', '000007');
     const db = fixture.database;

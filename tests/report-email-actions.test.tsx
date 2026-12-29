@@ -7,11 +7,12 @@ import ReportEmailActions from '../app/components/ReportEmailActions';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 function setup({ enabled = false, fail = false, partial = false, sendAt = '17:00' } = {}) {
-  let automatic = { enabled, to: ['automatic@example.invalid'], cc: [], formats: ['pdf'], periodDays: 1 };
+  let automatic = { enabled, to: ['automatic@example.invalid'], cc: [], formats: ['pdf'], periodDays: 1, sendDays: ['weekday', 'saturday'] };
   const fetch = vi.fn(async (input: string, options?: RequestInit) => {
     const body = JSON.parse(String(options?.body || '{}'));
     if (options?.method === 'PATCH') {
-      automatic = { enabled: body.enabled, to: body.to === undefined ? automatic.to : body.to.split(','), cc: body.cc ? body.cc.split(',') : [], formats: body.formats || automatic.formats, periodDays: body.periodDays ?? automatic.periodDays };
+      automatic = { enabled: body.enabled, to: body.to === undefined ? automatic.to : body.to.split(','), cc: body.cc ? body.cc.split(',') : [],
+        formats: body.formats || automatic.formats, periodDays: body.periodDays ?? automatic.periodDays, sendDays: body.sendDays ?? automatic.sendDays };
       return Response.json({ automatic });
     }
     if (options?.method === 'POST') return fail
@@ -61,18 +62,44 @@ describe('manual and automatic report email controls', () => {
     expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({ from: 'test-sender@example.invalid', day: '2026-11-10', formats: ['pdf'], cc: '' });
   });
 
+  it('shows three send days, saves a changed schedule and still lets users turn off delivery with no selections', async () => {
+    const { fetch, user } = setup({ enabled: true });
+    const choices = within(await screen.findByRole('group', { name: 'Send on' }));
+    expect(choices.getAllByRole('checkbox')).toHaveLength(3);
+    const weekday = choices.getByLabelText('Weekday');
+    const saturday = choices.getByLabelText('Saturday');
+    const sunday = choices.getByLabelText('Sunday');
+    expect(weekday).toHaveProperty('checked', true);
+    expect(saturday).toHaveProperty('checked', true);
+    expect(sunday).toHaveProperty('checked', false);
+    await user.click(saturday);
+    await user.click(sunday);
+    const save = screen.getByRole('button', { name: 'Save automatic settings' });
+    await user.click(save);
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body)).sendDays).toEqual(['weekday', 'sunday']);
+    expect(save).toHaveProperty('disabled', true);
+    await user.click(sunday);
+    await user.click(weekday);
+    expect(save).toHaveProperty('disabled', true);
+    expect(screen.getByRole('alert').textContent).toContain('Select at least one send day');
+    await user.click(screen.getByRole('switch'));
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({ enabled: false });
+    expect(screen.getByRole('switch')).toHaveProperty('disabled', true);
+    expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
+  });
+
   it('saves automatic CC and formats without sending email or changing the manual date', async () => {
     const { fetch, user } = setup({ sendAt: '12:20' });
     await screen.findByLabelText('Report date');
     await user.type(screen.getByLabelText('Automatic CC (optional)'), 'copy@example.invalid');
     await user.click(within(screen.getByRole('group', { name: 'Automatic attachments' })).getByLabelText('Blocked-call Excel'));
     await user.click(screen.getByRole('button', { name: 'Save automatic settings' }));
-    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({ enabled: false, to: 'automatic@example.invalid', cc: 'copy@example.invalid', formats: ['pdf', 'xlsx'], periodDays: 1 });
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({ enabled: false, to: 'automatic@example.invalid', cc: 'copy@example.invalid', formats: ['pdf', 'xlsx'], periodDays: 1, sendDays: ['weekday', 'saturday'] });
     await user.click(screen.getByRole('switch', { name: 'Automatic daily email' }));
     await waitFor(() => expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true'));
     expect(screen.getByLabelText('Report date')).toHaveProperty('value', '2026-11-10');
     expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
-    expect(screen.getByText('Sends every day at 12:20 Alberta Time (UTC−6).')).toBeTruthy();
+    expect(screen.getByText('Sends at 12:20 Alberta Time (UTC−6) on the selected days.')).toBeTruthy();
     await user.clear(screen.getByLabelText('Automatic To'));
     await user.type(screen.getByLabelText('Automatic To'), 'unfinished');
     await user.click(screen.getByRole('switch'));

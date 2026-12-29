@@ -1,7 +1,6 @@
 import nextEnv from '@next/env';
 import { dataDirectory } from '../lib/storage-config.ts';
 import { reportEmailsEnabled } from '../lib/smtp-config.js';
-import { automaticEmailsEnabled } from '../lib/report-email-settings.js';
 import { deliverQueuedEmails, openEmailOutbox } from '../lib/email-outbox.js';
 import { safeEmailErrorCode } from '../lib/smtp.js';
 import { queueDailyBlockedCalls } from '../lib/daily-blocked-call-email.js';
@@ -17,8 +16,7 @@ try {
   try {
     do {
       queueDailyBlockedCalls(database);
-      const result = await deliverQueuedEmails(database, { limit: 20,
-        dailyEnabled: () => automaticEmailsEnabled(database), otherEnabled: reportEmailsEnabled });
+      const result = await deliverQueuedEmails(database, { limit: 20, otherEnabled: reportEmailsEnabled });
       if (result.sent || result.deferred) console.log(`Report emails: ${result.sent} accepted by SMTP; ${result.deferred} scheduled for retry.`);
       if (process.argv.includes('--once') || stopping) break;
       await new Promise((resolve) => {

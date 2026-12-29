@@ -9,6 +9,28 @@ export const EMAIL_REPORT_OPTIONS = [
 ] as const;
 
 export type EmailReportFormat = typeof EMAIL_REPORT_OPTIONS[number]['value'];
+
+export const EMAIL_SEND_DAY_OPTIONS = [
+  { value: 'weekday', label: 'Weekday' },
+  { value: 'saturday', label: 'Saturday' },
+  { value: 'sunday', label: 'Sunday' },
+] as const;
+export type EmailSendDay = typeof EMAIL_SEND_DAY_OPTIONS[number]['value'];
+
+export function emailSendDays(value: unknown = ['weekday', 'saturday']): EmailSendDay[] {
+  const allowed = EMAIL_SEND_DAY_OPTIONS.map(option => option.value);
+  if (!Array.isArray(value) || !value.length || value.length > allowed.length || value.some(day => !allowed.includes(day))) {
+    throw new InputError('Select at least one automatic send day.');
+  }
+  return allowed.filter(day => value.includes(day));
+}
+
+export function isEmailSendDay(sendDays: EmailSendDay[], localDate: string) {
+  // Interpret the Alberta calendar date without applying the server's time zone a second time.
+  const day = new Date(localDate + 'T00:00:00Z').getUTCDay();
+  return sendDays.includes(day === 0 ? 'sunday' : day === 6 ? 'saturday' : 'weekday');
+}
+
 export type ReportPeriod = { startDate: string; endDate: string };
 export type ReportDateInput = { day?: unknown; startDate?: unknown; endDate?: unknown };
 

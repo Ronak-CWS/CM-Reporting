@@ -8,10 +8,6 @@ import type { ReportRecord } from './report-types';
 export type BlockedCallSnapshot = NonNullable<ReturnType<typeof blockedCallMetadata>>;
 export type EmailReportBatch = { period: ReportPeriod; blockedIds: string[]; blockedRecords?: BlockedCallSnapshot[]; photoCount: number; complaints: ReportRecord[]; cartDeliveries?: CartReportEntry[] };
 
-export function emailReportCount(batch: EmailReportBatch) {
-  return batch.blockedIds.length + batch.complaints.length + (batch.cartDeliveries?.length ?? 0);
-}
-
 export function hasReportTable(db: DatabaseSync, name: string) {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name));
 }
@@ -66,6 +62,11 @@ export function selectEmailReports(db: DatabaseSync, period: ReportPeriod, forma
   } finally { db.exec('RELEASE email_report_selection'); }
 }
 
+// Use the selected records for delivery. Previews can still show an empty cart register.
+export function emailDeliveryFormats(batch: EmailReportBatch, formats: string[]) {
+  return formats.filter(format => format !== 'cart-delivery-xlsx' || (batch.cartDeliveries?.length ?? 0) > 0);
+}
+
 export function reportEmailMessage(batch: EmailReportBatch, formats: string[]) {
   const blocked = formats.some(format => format === 'pdf' || format === 'xlsx');
   const complaints = formats.includes('complaints-xlsx');
@@ -82,10 +83,7 @@ export function reportEmailMessage(batch: EmailReportBatch, formats: string[]) {
   const sections = ['Hello,', `Please find attached the ${formats.length === 1 ? 'report' : 'reports'} for collection activity recorded ${coverage}. Reporting dates follow Edmonton local time.`];
   if (blocked) {
     const fileTypes = [formats.includes('pdf') && 'PDF', formats.includes('xlsx') && 'Excel'].filter(Boolean).join(' and ');
-    const calls = batch.blockedIds.length;
-    const photos = batch.photoCount;
-    const summary = calls ? `${calls} blocked ${calls === 1 ? 'call was' : 'calls were'} recorded, with ${photos} ${photos === 1 ? 'photo' : 'photos'}.` : 'No blocked calls were recorded during this period.';
-    sections.push(`Blocked-call report (${fileTypes})\n${summary}`);
+    sections.push(`Blocked-call report (${fileTypes}) includes no set out, non compliances and placement issues.`);
   }
   if (complaints) {
     const count = batch.complaints.length;
@@ -95,10 +93,14 @@ export function reportEmailMessage(batch: EmailReportBatch, formats: string[]) {
   }
   if (carts) {
     const count = batch.cartDeliveries?.length ?? 0;
-    sections.push('Cart delivery register (Excel)\n' + (count
-      ? `The register contains ${count} cart ${count === 1 ? 'entry' : 'entries'} with the recorded action, RPC# and cart photo.`
-      : 'No cart entries were recorded during this period.'));
+    sections.push(`Cart delivery register (Excel)\nThe register contains ${count} cart ${count === 1 ? 'entry' : 'entries'} with the recorded action, RPC# and cart photo.`);
   }
   sections.push('Regards,\nCollective Waste Solutions');
   return { subject: `[CM Reporting] ${title} - ${period}`, text: sections.join('\n\n') };
+}
+
+export function scheduledReportEmail(batch: EmailReportBatch, formats: string[]) {
+  const { subject, text } = reportEmailMessage(batch, formats);
+  const count = batch.blockedIds.length + batch.complaints.length + (batch.cartDeliveries?.length ?? 0);
+  return { subject: `${subject} (${count} ${count === 1 ? 'report' : 'reports'})`, text };
 }

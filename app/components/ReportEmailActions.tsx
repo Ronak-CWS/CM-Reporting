@@ -3,20 +3,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { appPath } from '../../lib/app-path.js';
 import { reportingFetch } from '../../lib/reporting-fetch';
-import { EMAIL_REPORT_OPTIONS, type EmailReportFormat } from '../../lib/email-report-options';
+import { EMAIL_REPORT_OPTIONS, EMAIL_SEND_DAY_OPTIONS, type EmailReportFormat, type EmailSendDay } from '../../lib/email-report-options';
 import AppIcon from './AppIcon';
 
-type Automatic = { enabled: boolean; to: string[]; cc: string[]; formats: EmailReportFormat[]; periodDays: number };
+type Automatic = { enabled: boolean; to: string[]; cc: string[]; formats: EmailReportFormat[]; periodDays: number; sendDays: EmailSendDay[] };
 type Settings = { recipients: string[]; cc: string[]; senders: string[]; automatic: Automatic; today: string; reportCount: number; photoCount: number; complaintCount: number; cartDeliveryCount: number; sendAt: string };
 type Result = { accepted: string[]; failed: Array<{ recipient: string; code: string }>; timeoutStage?: 'greeting' };
 
-function Formats({ value, onChange, disabled, label }: { value: EmailReportFormat[]; onChange: (formats: EmailReportFormat[]) => void; disabled: boolean; label: string }) {
+function EmailChoices<T extends string>({ options, value, onChange, disabled, label }: {
+  options: readonly { value: T; label: string }[]; value: T[]; onChange: (items: T[]) => void; disabled: boolean; label: string;
+}) {
   return <fieldset className="report-email-actions__formats" disabled={disabled}>
     <legend>{label}</legend>
-    {EMAIL_REPORT_OPTIONS.map(({ value: format, label: name }) => <label key={format}>
-      <input type="checkbox" checked={value.includes(format)} onChange={(event) => onChange(event.target.checked
-        ? EMAIL_REPORT_OPTIONS.map(option => option.value).filter(item => item === format || value.includes(item))
-        : value.filter(item => item !== format))} />
+    {options.map(({ value: choice, label: name }) => <label key={choice}>
+      <input type="checkbox" checked={value.includes(choice)} onChange={(event) => onChange(event.target.checked
+        ? options.map(option => option.value).filter(item => item === choice || value.includes(item))
+        : value.filter(item => item !== choice))} />
       {name}
     </label>)}
   </fieldset>;
@@ -27,6 +29,7 @@ function AutomaticDelivery({ initial, sendAt, endpoint }: { initial: Automatic; 
   const [to, setTo] = useState(initial.to.join(', '));
   const [cc, setCc] = useState(initial.cc.join(', '));
   const [formats, setFormats] = useState(initial.formats);
+  const [sendDays, setSendDays] = useState(initial.sendDays);
   const [range, setRange] = useState(initial.periodDays > 1);
   const [days, setDays] = useState(String(initial.periodDays > 1 ? initial.periodDays : 7));
   const periodDays = range ? Number(days) : 1;
@@ -34,20 +37,23 @@ function AutomaticDelivery({ initial, sendAt, endpoint }: { initial: Automatic; 
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const dirty = to !== saved.to.join(', ') || cc !== saved.cc.join(', ') || JSON.stringify(formats) !== JSON.stringify(saved.formats) || periodDays !== saved.periodDays;
+  const dirty = to !== saved.to.join(', ') || cc !== saved.cc.join(', ') || JSON.stringify(formats) !== JSON.stringify(saved.formats)
+    || periodDays !== saved.periodDays || sendDays.join() !== saved.sendDays.join();
+  const valid = formats.length > 0 && sendDays.length > 0 && validPeriod;
   function edited() { setMessage(''); setError(''); }
   async function save(enabled = saved.enabled, toggleOnly = false) {
-    if (saving) return;
+    if (saving || (!valid && !(toggleOnly && !enabled))) return;
     setSaving(true); setError(''); setMessage('');
     try {
       // Switching off must work even if an unfinished form contains invalid addresses.
-      const changes = toggleOnly && !enabled ? { enabled } : { enabled, to, cc, formats, periodDays };
+      const changes = toggleOnly && !enabled ? { enabled } : { enabled, to, cc, formats, periodDays, sendDays };
       const response = await reportingFetch(endpoint, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes) });
       const body = await response.json() as { automatic: Automatic; error?: string };
       if (!response.ok) throw new Error(body.error || 'Automatic settings could not be saved.');
       setSaved(body.automatic);
       if (!(toggleOnly && !enabled)) {
         setTo(body.automatic.to.join(', ')); setCc(body.automatic.cc.join(', ')); setFormats(body.automatic.formats);
+        setSendDays(body.automatic.sendDays);
         setRange(body.automatic.periodDays > 1);
         if (body.automatic.periodDays > 1) setDays(String(body.automatic.periodDays));
       }
@@ -58,12 +64,17 @@ function AutomaticDelivery({ initial, sendAt, endpoint }: { initial: Automatic; 
   return <section className="report-email-actions__automatic" aria-labelledby="automatic-email-title">
     <div className="report-email-actions__header">
       <div><h3 id="automatic-email-title">Automatic daily email</h3>
-        <p className="report-email-actions__intro">Sends every day at {sendAt} Alberta Time (UTC−6).</p></div>
-      <button type="button" role="switch" aria-checked={saved.enabled} aria-label="Automatic daily email" disabled={saving || (!saved.enabled && (!formats.length || !validPeriod))}
+        <p className="report-email-actions__intro">Sends at {sendAt} Alberta Time (UTC−6) on the selected days.</p></div>
+      <button type="button" role="switch" aria-checked={saved.enabled} aria-label="Automatic daily email" disabled={saving || (!saved.enabled && !valid)}
         className={`report-email-actions__switch${saved.enabled ? ' report-email-actions__switch--on' : ''}`}
         onClick={() => void save(!saved.enabled, true)}><span aria-hidden="true" />{saving ? 'Saving...' : saved.enabled ? 'On' : 'Off'}</button>
     </div>
     <form onSubmit={(event) => { event.preventDefault(); void save(); }} aria-busy={saving}>
+      <EmailChoices label="Send on" options={EMAIL_SEND_DAY_OPTIONS} value={sendDays}
+        onChange={(value) => { setSendDays(value); edited(); }} disabled={saving} />
+      {!sendDays.length ? <p className="report-email-actions__message report-email-actions__message--error" role="alert">
+        Select at least one send day or turn off automatic email.
+      </p> : null}
       <div className="report-email-actions__fields">
         <div className="form-field"><label htmlFor="automatic-email-to">Automatic To</label>
           <input id="automatic-email-to" value={to} onChange={(event) => { setTo(event.target.value); edited(); }} disabled={saving} maxLength={25600} inputMode="email" autoComplete="off" spellCheck={false} />
@@ -83,8 +94,8 @@ function AutomaticDelivery({ initial, sendAt, endpoint }: { initial: Automatic; 
           <small id="automatic-days-help">Includes the send date. The range moves forward each day.</small></div> : null}
       </div>
       <div className="report-email-actions__automatic-footer">
-        <Formats label="Automatic attachments" value={formats} onChange={(value) => { setFormats(value); edited(); }} disabled={saving} />
-        <button type="submit" className="button button--secondary" disabled={saving || !formats.length || !validPeriod || !dirty}>Save automatic settings</button>
+        <EmailChoices label="Automatic attachments" options={EMAIL_REPORT_OPTIONS} value={formats} onChange={(value) => { setFormats(value); edited(); }} disabled={saving} />
+        <button type="submit" className="button button--secondary" disabled={saving || !valid || !dirty}>Save automatic settings</button>
       </div>
       {dirty ? <p className="report-email-actions__intro">You have unsaved automatic email settings.</p> : null}
     </form>
@@ -194,7 +205,7 @@ export default function ReportEmailActions() {
             <input id="manual-email-cc" value={cc} disabled={sending} onChange={(event) => { setCc(event.target.value); edited(); }} maxLength={25600} inputMode="email" autoComplete="off" spellCheck={false} />
             <small>Separate addresses with commas or semicolons. Clear to send without CC.</small></div>
         </div>
-        <Formats label="Manual attachments" value={formats} disabled={sending} onChange={(value) => { setFormats(value); edited(); }} />
+        <EmailChoices label="Manual attachments" options={EMAIL_REPORT_OPTIONS} value={formats} disabled={sending} onChange={(value) => { setFormats(value); edited(); }} />
         <div className="report-email-actions__footer">
           <div className="report-email-actions__previews">{ready && EMAIL_REPORT_OPTIONS.map(option =>
             <a key={option.value} className="button button--secondary" target="_blank" rel="noreferrer"

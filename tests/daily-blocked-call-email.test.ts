@@ -10,7 +10,7 @@ import { deliverQueuedEmails, openEmailOutbox } from '../lib/email-outbox.js';
 import { PDFDocument } from 'pdf-lib';
 import ExcelJS from 'exceljs';
 import { rollingReportPeriod } from '../lib/email-report-options';
-import { automaticEmailSettings, automaticEmailsEnabled, saveAutomaticEmailSettings } from '../lib/report-email-settings.js';
+import { automaticEmailSettings, saveAutomaticEmailSettings } from '../lib/report-email-settings.js';
 
 let fixture: Awaited<ReturnType<typeof createEmailFixture>>;
 beforeEach(async () => {
@@ -34,11 +34,70 @@ function anotherReport(occurredAt: string, complaint = false) {
 }
 
 describe('daily blocked-call schedule', () => {
+  it('defaults to weekdays and Saturday using Alberta dates and never backfills a skipped Sunday', () => {
+    const db = fixture.database;
+    expect(queueDailyBlockedCalls(db, new Date('2026-12-27T05:59:59Z'))).toBe(true); // Saturday at 23:59
+    expect(queueDailyBlockedCalls(db, new Date('2026-12-27T23:00:00Z'))).toBe(false);
+    expect(queueDailyBlockedCalls(db, new Date('2026-12-28T05:59:59Z'))).toBe(false);
+    expect(queueDailyBlockedCalls(db, new Date('2026-12-28T23:00:00Z'))).toBe(true);
+    expect(db.prepare('SELECT day FROM blocked_call_email_batches ORDER BY day').all())
+      .toEqual([{ day: '2026-12-26' }, { day: '2026-12-28' }]);
+  });
+
+  it('persists Sunday-only delivery through a restart and keeps it on partial updates', () => {
+    const db = fixture.database;
+    saveAutomaticEmailSettings(db, { enabled: false, sendDays: ['sunday'] });
+    saveAutomaticEmailSettings(db, { periodDays: 7 });
+    db.exec('UPDATE blocked_call_email_settings SET enabled=1');
+    const other = openEmailOutbox(fixture.directory);
+    try {
+      expect(automaticEmailSettings(other)).toMatchObject({ sendDays: ['sunday'], periodDays: 7 });
+      expect(queueDailyBlockedCalls(other, new Date('2026-12-26T23:00:00Z'))).toBe(false);
+      expect(queueDailyBlockedCalls(other, new Date('2026-12-27T23:00:00Z'))).toBe(true);
+      expect(queueDailyBlockedCalls(other, new Date('2026-12-28T23:00:00Z'))).toBe(false);
+      expect(other.prepare('SELECT subject FROM report_email_outbox').get()?.subject).toContain('2026-12-21 to 2026-12-27');
+    } finally { other.close(); }
+  });
+
+  it('pauses scheduled delivery at Sunday midnight, including retries, and resumes on Monday', async () => {
+    const db = fixture.database;
+    let time = Date.parse('2026-12-27T05:59:59Z');
+    expect(queueDailyBlockedCalls(db, new Date(time))).toBe(true);
+    const send = vi.fn().mockResolvedValue(undefined);
+    const now = () => time;
+    const buildAttachments = vi.fn(async () => { time = Date.parse('2026-12-27T06:00:00Z'); return []; });
+    expect(await deliverQueuedEmails(db, { send, now, buildAttachments })).toEqual({ sent: 0, deferred: 0 });
+    time = Date.parse('2026-12-28T05:59:59Z');
+    expect(await deliverQueuedEmails(db, { send, now, buildAttachments })).toEqual({ sent: 0, deferred: 0 });
+    expect(buildAttachments).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+    time = Date.parse('2026-12-28T06:00:00Z');
+    expect(await deliverQueuedEmails(db, { send, now })).toEqual({ sent: 1, deferred: 0 });
+    expect(send.mock.calls[0][0].subject).toContain('2026-12-26');
+  });
+
+  it('uses the new wording for a grouped report queued with the old counts even when all formats still apply', async () => {
+    const db = fixture.database;
+    db.exec("UPDATE report_records SET occurred_at='2026-12-28T10:00:00'");
+    saveAutomaticEmailSettings(db, { enabled: false, formats: ['pdf', 'xlsx', 'complaints-xlsx'] });
+    db.exec('UPDATE blocked_call_email_settings SET enabled=1');
+    const due = new Date('2026-12-29T01:31:00Z');
+    expect(queueDailyBlockedCalls(db, due)).toBe(true);
+    db.prepare('UPDATE report_email_outbox SET body=?').run('Blocked-call report (PDF and Excel)\n341 blocked calls were recorded, with 682 photos.');
+    const send = vi.fn().mockResolvedValue(undefined);
+    expect(await deliverQueuedEmails(db, { send, now: () => +due })).toEqual({ sent: 1, deferred: 0 });
+    const message = send.mock.calls[0][0];
+    expect(message.text).toContain('on December 28, 2026');
+    expect(message.text).toContain('Blocked-call report (PDF and Excel) includes no set out, non compliances and placement issues.');
+    expect(message.text).not.toContain('341 blocked calls');
+    expect(message.attachments).toHaveLength(3);
+  });
+
   it('persists the off switch across processes and does not require valid SMTP to turn off', async () => {
     saveAutomaticEmailSettings(fixture.database, { enabled: false, cc: 'copy@example.invalid', formats: ['xlsx'] });
     const other = openEmailOutbox(fixture.directory);
     try {
-      expect(automaticEmailSettings(other)).toEqual({ enabled: false, to: ['office@example.invalid'], cc: ['copy@example.invalid'], formats: ['xlsx'], periodDays: 1 });
+      expect(automaticEmailSettings(other)).toEqual({ enabled: false, to: ['office@example.invalid'], cc: ['copy@example.invalid'], formats: ['xlsx'], periodDays: 1, sendDays: ['weekday', 'saturday'] });
       expect(queueDailyBlockedCalls(other, new Date('2026-11-11T00:00:00Z'))).toBe(false);
     } finally { other.close(); }
   });
@@ -54,9 +113,9 @@ describe('daily blocked-call schedule', () => {
     expect(fixture.database.prepare('SELECT count(*) AS n FROM report_email_outbox').get()?.n).toBe(1);
     saveAutomaticEmailSettings(fixture.database, { enabled: false, cc: 'later@example.invalid', formats: ['pdf'] });
     const send = vi.fn().mockResolvedValue(undefined);
-    expect(await deliverQueuedEmails(fixture.database, { send, now: () => due.getTime(), dailyEnabled: () => automaticEmailsEnabled(fixture.database) })).toEqual({ sent: 0, deferred: 0 });
+    expect(await deliverQueuedEmails(fixture.database, { send, now: () => due.getTime() })).toEqual({ sent: 0, deferred: 0 });
     fixture.database.prepare('UPDATE blocked_call_email_settings SET enabled = 1').run();
-    expect(await deliverQueuedEmails(fixture.database, { send, now: () => due.getTime(), dailyEnabled: () => automaticEmailsEnabled(fixture.database) })).toEqual({ sent: 1, deferred: 0 });
+    expect(await deliverQueuedEmails(fixture.database, { send, now: () => due.getTime() })).toEqual({ sent: 1, deferred: 0 });
     expect(send).toHaveBeenCalledOnce();
     expect(send.mock.calls[0][0]).toMatchObject({ to: ['one@example.invalid', 'two@example.invalid'], cc: ['copy@example.invalid'] });
     expect(send.mock.calls[0][0].attachments.map((item: { filename: string }) => item.filename)).toEqual(['blocked-calls-2026-11-10.pdf', 'blocked-calls-2026-11-10.xlsx', 'complaints-2026-11-10.xlsx']);
@@ -91,7 +150,7 @@ describe('daily blocked-call schedule', () => {
     expect(await deliverQueuedEmails(fixture.database, { send, now: () => due.getTime() })).toEqual({ sent: 1, deferred: 0 });
     expect(send.mock.calls[0][0].subject).toContain('2026-11-10 (1 report)');
     expect(send.mock.calls[0][0].text).toContain('on November 10, 2026');
-    expect(send.mock.calls[0][0].text).toContain('Blocked-call report (PDF)\n1 blocked call was recorded, with 2 photos.');
+    expect(send.mock.calls[0][0].text).toContain('Blocked-call report (PDF) includes no set out, non compliances and placement issues.');
     expect(send.mock.calls[0][0].attachments[0].filename).toBe('blocked-calls-2026-11-10.pdf');
     expect(queueDailyBlockedCalls(fixture.database, new Date('2026-11-11T01:00:00Z'))).toBe(false);
   });
@@ -141,14 +200,14 @@ describe('daily blocked-call schedule', () => {
     db.prepare('INSERT INTO blocked_call_email_batches VALUES (?,?,?,0)').run(id, day, JSON.stringify([fixture.id]));
     db.prepare(`INSERT INTO report_email_outbox (id,report_id,recipient,subject,body,message_id,next_attempt_at)
       VALUES ('legacy',?, 'office@example.invalid','Old batch','Old batch','legacy-test',0)`).run(id);
-    expect(automaticEmailSettings(db)).toMatchObject({ formats: ['xlsx'], periodDays: 1 });
+    expect(automaticEmailSettings(db)).toMatchObject({ formats: ['xlsx'], periodDays: 1, sendDays: ['weekday', 'saturday'] });
     const send = vi.fn().mockResolvedValue(undefined);
-    expect(await deliverQueuedEmails(db, { send })).toEqual({ sent: 1, deferred: 0 });
+    expect(await deliverQueuedEmails(db, { send, now: () => Date.parse('2026-11-10T23:00:00Z') })).toEqual({ sent: 1, deferred: 0 });
     expect(send.mock.calls[0][0].attachments[0].filename).toBe('blocked-calls-2026-11-10.pdf');
-    saveAutomaticEmailSettings(db, { enabled: false, periodDays: 3 });
+    saveAutomaticEmailSettings(db, { enabled: false, periodDays: 3, sendDays: ['weekday'] });
     db.prepare('UPDATE blocked_call_email_settings SET enabled = 1').run();
     expect(queueDailyBlockedCalls(db, new Date('2026-11-12T00:00:00Z'))).toBe(true);
-    expect(automaticEmailSettings(db)).toMatchObject({ formats: ['xlsx'], periodDays: 3 });
+    expect(automaticEmailSettings(db)).toMatchObject({ formats: ['xlsx'], periodDays: 3, sendDays: ['weekday'] });
   });
 
   it('uses Edmonton calendar days across spring and autumn clock changes', () => {

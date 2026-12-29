@@ -8,7 +8,7 @@ import { deliverQueuedEmails as deliverWithAttachments, openEmailOutbox } from '
 
 // Queue/lease tests isolate attachment construction; integration tests exercise real PDFs.
 function deliverQueuedEmails(database: Parameters<typeof deliverWithAttachments>[0], options: Parameters<typeof deliverWithAttachments>[1] = {}) {
-  return deliverWithAttachments(database, { buildAttachments: async () => [], ...options });
+  return deliverWithAttachments(database, { buildAttachments: async () => [], dailyEnabled: () => true, ...options });
 }
 
 let directory: string;
@@ -22,10 +22,17 @@ function queue(id = 'report-one') {
     .run(id, id, 'office@example.invalid', 'New report', 'Test report summary', `<${id}@example.invalid>`, 1000);
 }
 
+function queueDaily() {
+  queue('group');
+  database.exec(`CREATE TABLE blocked_call_email_batches (id TEXT PRIMARY KEY, day TEXT, report_ids TEXT);
+    INSERT INTO blocked_call_email_batches VALUES ('blocked-day:2026-11-10', '2026-11-10', '[]');
+    UPDATE report_email_outbox SET report_id = 'blocked-day:2026-11-10' WHERE id = 'group'`);
+}
+
 describe('durable report email delivery', () => {
   it('retries only rejected members of a shared email while retaining its To and CC headers', async () => {
-    queue('group');
-    database.prepare("UPDATE report_email_outbox SET report_id = 'blocked-day:2026-11-10', recipient = 'one@example.invalid,two@example.invalid'").run();
+    queueDaily();
+    database.prepare("UPDATE report_email_outbox SET recipient = 'one@example.invalid,two@example.invalid'").run();
     database.prepare('INSERT INTO report_email_groups (outbox_id, cc) VALUES (?, ?)').run('group', JSON.stringify(['copy@example.invalid']));
     const send = vi.fn().mockResolvedValueOnce({ accepted: ['one@example.invalid', 'copy@example.invalid'], rejected: ['two@example.invalid'] });
     expect(await deliverQueuedEmails(database, { send, now: () => 1000 })).toEqual({ sent: 0, deferred: 1 });
@@ -38,8 +45,7 @@ describe('durable report email delivery', () => {
   });
 
   it('stops before SMTP when automatic delivery is disabled during attachment preparation', async () => {
-    queue();
-    database.prepare("UPDATE report_email_outbox SET report_id = 'blocked-day:2026-11-10'").run();
+    queueDaily();
     let enabled = true;
     const send = vi.fn();
     const buildAttachments = vi.fn(async () => { enabled = false; return []; });

@@ -1,7 +1,7 @@
 ﻿import type { DatabaseSync } from 'node:sqlite';
 import { realpath, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { emailReportCount, hasReportTable, reportEmailMessage, type EmailReportBatch } from './email-report-data';
+import { emailDeliveryFormats, hasReportTable, scheduledReportEmail, type EmailReportBatch } from './email-report-data';
 import { asReportPeriod, rollingReportPeriod } from './email-report-options';
 import { privatePhotoPath } from './photo-path';
 import { BLOCKED_RECORD, blockedCallWeekStart, closePreviousWeeks } from '../server/blocked-call-week';
@@ -79,10 +79,9 @@ function protectAndPruneEmail(db: DatabaseSync, now: Date) {
     for (const message of pending) {
       const group = hasGroups ? db.prepare('SELECT formats FROM report_email_groups WHERE outbox_id=?').get(message.id) : null;
       const formats: string[] = group?.formats ? JSON.parse(String(group.formats)) : ['pdf'];
-      const mail = reportEmailMessage(context, formats);
-      const count = emailReportCount(context);
+      const mail = scheduledReportEmail(context, emailDeliveryFormats(context, formats));
       db.prepare('UPDATE report_email_outbox SET subject=?, body=? WHERE id=?')
-        .run(`${mail.subject} (${count} ${count === 1 ? 'report' : 'reports'})`, mail.text, message.id);
+        .run(mail.subject, mail.text, message.id);
     }
   }
   return deferred;

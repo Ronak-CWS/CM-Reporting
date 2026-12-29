@@ -82,7 +82,8 @@ describe('manual blocked-call email', () => {
     const message = smtp.send.mock.calls[0][0];
     expect(message).toMatchObject({ to: ['one@example.invalid', 'two@example.invalid'], cc: ['copy@example.invalid'], subject: '[CM Reporting] Blocked calls - 2026-11-09' });
     expect(message.text).toContain('on November 9, 2026');
-    expect(message.text).toContain('Blocked-call report (PDF and Excel)\n1 blocked call was recorded, with 2 photos.');
+    expect(message.text).toContain('Blocked-call report (PDF and Excel) includes no set out, non compliances and placement issues.');
+    expect(message.text).not.toContain('1 blocked call was recorded');
     expect(message.text).not.toContain('Complaints register');
     expect(message.attachments.map((item: { filename: string }) => item.filename)).toEqual(['blocked-calls-2026-11-09.pdf', 'blocked-calls-2026-11-09.xlsx']);
     expect((await PDFDocument.load(message.attachments[0].content)).getPageCount()).toBe(2);
@@ -116,7 +117,8 @@ describe('manual blocked-call email', () => {
     expect(response.status).toBe(200);
     const [message] = smtp.send.mock.calls[0];
     expect(message.text).toContain('from November 8, 2026 through November 10, 2026, inclusive');
-    expect(message.text).toContain('2 blocked calls were recorded, with 4 photos.');
+    expect(message.text).toContain('Blocked-call report (PDF and Excel) includes no set out, non compliances and placement issues.');
+    expect(message.text).not.toContain('2 blocked calls were recorded');
     expect(message.text).toContain('Complaints register (Excel)\nThe register contains 2 complaints');
     expect(message.subject).toContain('Blocked calls and complaints - 2026-11-08 to 2026-11-10');
     expect(message.attachments.map((item: { filename: string }) => item.filename)).toEqual([
@@ -138,6 +140,25 @@ describe('manual blocked-call email', () => {
       expect(sheet.actualRowCount).toBeLessThanOrEqual(7);
       expect(sheet.getCell('J7').text).toContain('Written reason');
     }
+  });
+
+  it('skips an empty cart-only email without delaying a send of other empty reports', async () => {
+    const options = { from: 'test-sender@example.invalid', day: '2026-11-08' };
+    const skipped = await POST(jsonRequest({ ...options, formats: ['cart-delivery-xlsx'] }));
+    expect(skipped.status).toBe(400);
+    expect(await skipped.json()).toMatchObject({ error: expect.stringContaining('No email was sent') });
+    expect(smtp.send).not.toHaveBeenCalled();
+
+    const formats = ['pdf', 'xlsx', 'complaints-xlsx', 'cart-delivery-xlsx'];
+    const response = await POST(jsonRequest({ ...options, formats }));
+    const files = ['blocked-calls-2026-11-08.pdf', 'blocked-calls-2026-11-08.xlsx', 'complaints-2026-11-08.xlsx'];
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ attachmentFilenames: files });
+    expect(smtp.send).toHaveBeenCalledOnce();
+    const [message] = smtp.send.mock.calls[0];
+    expect(message.subject).toBe('[CM Reporting] Blocked calls and complaints - 2026-11-08');
+    expect(message.text).not.toMatch(/cart/i);
+    expect(message.attachments.map((file: { filename: string }) => file.filename)).toEqual(files);
   });
 
   it('can send just complaints even when a blocked-call photo is unavailable', async () => {
@@ -173,11 +194,25 @@ describe('manual blocked-call email', () => {
     expect(response.status).toBe(200);
     expect(smtp.send.mock.calls[0][0].attachments.map((item: { filename: string }) => item.filename)).toEqual(['blocked-calls-2026-11-10.xlsx']);
     expect(smtp.send.mock.calls[0][0].cc).toEqual([]);
+    expect(smtp.send.mock.calls[0][0].text).toContain('Blocked-call report (Excel) includes no set out, non compliances and placement issues.');
   });
 
   it.each([{ day: '2026-02-30' }, { day: '2026-11-11' }, { day: '' }, { day: 123 }, { formats: [] }, { formats: ['csv'] }, { formats: 'pdf' }, { cc: 'bad' }, { cc: 'a@example.invalid\r\nBcc:b@example.invalid' }])('rejects invalid dates, attachments and CC before sending (%#)', async (options) => {
     expect((await POST(jsonRequest({ from: 'test-sender@example.invalid', ...options }))).status).toBe(400);
     expect(smtp.send).not.toHaveBeenCalled();
+  });
+
+  it('validates the send days and keeps manual Sunday sends independent of the automatic schedule', async () => {
+    expect(await (await GET(request('GET'))).json()).toMatchObject({ automatic: { sendDays: ['weekday', 'saturday'] } });
+    for (const sendDays of [[], null, 'weekday', ['monday'], ['weekday', 'invalid']]) {
+      expect((await PATCH(jsonRequest({ sendDays }, 'PATCH'))).status).toBe(400);
+    }
+    const saved = await PATCH(jsonRequest({ sendDays: ['saturday', 'weekday'], enabled: true }, 'PATCH'));
+    expect(await saved.json()).toMatchObject({ automatic: { sendDays: ['weekday', 'saturday'], enabled: true } });
+    vi.setSystemTime(new Date('2026-12-27T23:00:00Z'));
+    expect((await POST(request())).status).toBe(200);
+    expect(smtp.send).toHaveBeenCalledOnce();
+    expect(smtp.send.mock.calls[0][0].subject).toContain('2026-12-27');
   });
 
   it('saves automatic settings without sending and protects changes from unauthenticated or cross-origin requests', async () => {
